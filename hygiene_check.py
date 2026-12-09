@@ -1,0 +1,1383 @@
+#!/usr/bin/env python3
+"""Check a Claude Code setup and print a score with what to improve.
+
+It reads instruction files, skills, settings and the memory file for the
+folders it is given. It changes no setup file and sends nothing.
+
+    python3 hygiene_check.py            # checks the current folder
+    python3 hygiene_check.py ~/work/a ~/work/b
+
+It prints the result and saves the same result as a PDF report.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+CLAUDE_NAMES = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
+AGENTS_NAMES = ("AGENTS.md", ".claude/AGENTS.md")
+
+# Claude Code's own limit on how far one import can lead to another.
+MAX_IMPORT_HOPS = 4
+
+# Dependency and build folders, which hold other people's instruction files.
+SKIP_DIRS = {
+    "node_modules",
+    "vendor",
+    "dist",
+    "build",
+    "target",
+    "venv",
+    "__pycache__",
+    "site-packages",
+}
+
+# Files that mark a folder as holding code.
+CODE_SIGNS = (
+    "package.json",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "requirements.txt",
+    "Pipfile",
+    "Makefile",
+    "Cargo.toml",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "Gemfile",
+    "composer.json",
+    "CMakeLists.txt",
+    "tsconfig.json",
+    "deno.json",
+    "mix.exs",
+    "Package.swift",
+    "tox.ini",
+    "pytest.ini",
+)
+
+# Names an editor or a different disk can leave behind in place of the real one.
+WRONG_ENDINGS = {
+    "claude.md.txt": "CLAUDE.md",
+    "claude.txt": "CLAUDE.md",
+    "claude.local.md.txt": "CLAUDE.local.md",
+    "agents.md.txt": "AGENTS.md",
+    "agents.txt": "AGENTS.md",
+}
+EXACT_NAMES = {"claude.md": "CLAUDE.md", "claude.local.md": "CLAUDE.local.md", "agents.md": "AGENTS.md"}
+
+_FENCE = re.compile(r"^\s{0,3}(```|~~~)")
+_CODE_SPAN = re.compile(r"`[^`\n]*`")
+_IMPORT = re.compile(r"(?:^|(?<=\s))@((?:\\ |[^\s\\])+)")
+_HAS_ENDING = re.compile(r"\.[A-Za-z0-9]{1,8}$")
+_IMPORT_ENDINGS = (".md", ".mdx", ".markdown", ".txt", ".rst", ".json", ".yaml", ".yml", ".toml")
+
+
+# ---------------------------------------------------------------------------
+# Finding the setup files
+# ---------------------------------------------------------------------------
+
+
+# Path.is_file and its relatives raise when a folder on the way cannot be read.
+# These treat anything that cannot be reached as not there, as Claude Code would.
+_is_file = os.path.isfile
+_is_dir = os.path.isdir
+_exists = os.path.exists
+
+
+def read_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def count_lines(text):
+    return len(text.splitlines())
+
+
+def prose_lines(text):
+    """Yield (line number, line) for lines outside fenced code blocks."""
+    in_fence = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if _FENCE.match(line):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            yield number, line
+
+
+def import_tokens(text):
+    """Yield (line number, line, path) for each @path Claude Code would import.
+
+    An @path inside backticks or a fenced code block is literal text.
+    """
+    for number, line in prose_lines(text):
+        bare = _CODE_SPAN.sub(lambda match: " " * len(match.group(0)), line)
+        for match in _IMPORT.finditer(bare):
+            token = match.group(1).replace("\\ ", " ").split("#", 1)[0]
+            if token and re.match(r"[A-Za-z0-9._~/-]", token):
+                yield number, line, token
+
+
+def expand_path(text, base, home):
+    if text == "~" or text.startswith("~/"):
+        path = Path(home) / text[2:]
+    elif os.path.isabs(text):
+        path = Path(text)
+    else:
+        path = Path(base) / text
+    return Path(os.path.normpath(str(path)))
+
+
+def looks_like_a_file(text):
+    """True when a path as written is clearly meant as a file, not a name or a mention."""
+    if text.startswith(("./", "../", "~/", "/")):
+        return True
+    if "/" not in text:
+        # With no folder in it, @company.ai or @sam.me is a handle. Only a
+        # name with a file ending people import is taken for a file.
+        return text.lower().endswith(_IMPORT_ENDINGS)
+    return bool(_HAS_ENDING.search(text.rstrip("/").rsplit("/", 1)[-1]))
+
+
+def _instruction(path, status, why, problem=None, wanted=None):
+    text = read_text(path)
+    return {
+        "problem": problem,  # overridden, misnamed or beside, for a file that is not loaded
+        "wanted": wanted,  # the name or place that would load
+        "path": str(path),
+        "name": Path(path).name,
+        "status": status,  # launch, on_demand or not_loaded
+        "why": why,
+        "lines": count_lines(text),
+        "text": text,
+    }
+
+
+_OVERRIDDEN = "a CLAUDE.md or CLAUDE.local.md in or above the project folder is read in its place"
+
+
+def launch_folders(folder):
+    """The folder and every folder above it, leaving out the filesystem root."""
+    folder = Path(folder)
+    return [f for f in [folder] + list(folder.parents) if f != Path(f.anchor)]
+
+
+def _same_file(one, other):
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
+
+
+def _name_claude_code_reads(sub, name, names, in_dot_claude):
+    """The name a misnamed file should have, or None when the name is fine or unrelated."""
+    low = name.lower()
+    if in_dot_claude and "local" in low:
+        return None  # CLAUDE.local.md belongs beside the project, not in .claude
+    if low in WRONG_ENDINGS:
+        return WRONG_ENDINGS[low]
+    wanted = EXACT_NAMES.get(low)
+    if wanted is None or name == wanted:
+        return None
+    # On a disk that ignores case, Claude Code finds the file under its real
+    # name, so it loads and is listed already.
+    if wanted not in names and _is_file(sub / wanted):
+        return None
+    return wanted
+
+
+def _misnamed(folders, files):
+    """Add files whose name is close to a real one but which Claude Code does not read."""
+    for folder in folders:
+        for sub in (folder, folder / ".claude"):
+            try:
+                names = sorted(os.listdir(sub))
+            except OSError:
+                continue
+            for name in names:
+                wanted = _name_claude_code_reads(sub, name, names, in_dot_claude=sub != folder)
+                path = sub / name
+                if wanted and _is_file(path):
+                    why = "Claude Code reads the name %s, not %s" % (wanted, name)
+                    files.append(_instruction(path, "not_loaded", why, problem="misnamed", wanted=str(sub / wanted)))
+
+
+def collect_imports(roots, home):
+    """Follow @ imports from each root file, four hops deep.
+
+    roots is a list of (path, text, launch). Roots that load at launch go
+    first, so a file reached both ways is marked as loading at launch.
+    """
+    found = []
+    seen = set()
+
+    def follow(source, text, hop, launch):
+        if hop > MAX_IMPORT_HOPS:
+            return
+        for number, line, token in import_tokens(text):
+            base = Path(source).parent
+            target = expand_path(token, base, home)
+            if not _exists(target):
+                trimmed = token.rstrip(".,;:!?)'\"")
+                if trimmed != token and _exists(expand_path(trimmed, base, home)):
+                    token, target = trimmed, expand_path(trimmed, base, home)
+            if _is_dir(target) or str(target) in seen:
+                continue
+            exists = _is_file(target)
+            if not exists and not looks_like_a_file(token):
+                continue  # a mention such as @someone, not a path
+            seen.add(str(target))
+            body = read_text(target) if exists else ""
+            found.append(
+                {
+                    "path": str(target),
+                    "from": str(source),
+                    "line_number": number,
+                    "line": line.strip(),
+                    "hop": hop,
+                    "exists": exists,
+                    "lines": count_lines(body),
+                    "text": body,
+                    "launch": launch,
+                }
+            )
+            if exists:
+                follow(target, body, hop + 1, launch)
+
+    for path, text, launch in sorted(roots, key=lambda root: not root[2]):
+        follow(path, text, 1, launch)
+    return found
+
+
+def read_settings(path):
+    entry = {"path": str(path), "exists": _is_file(path), "error": None, "data": None}
+    if entry["exists"]:
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        except OSError:
+            entry["error"] = "it cannot be opened"
+        except (ValueError, RecursionError):
+            entry["error"] = "it is not valid JSON"
+        else:
+            if isinstance(data, dict):
+                entry["data"] = data
+            else:
+                entry["error"] = "it does not hold a settings object"
+    return entry
+
+
+def frontmatter_description(text):
+    """The description from a SKILL.md frontmatter block. None when there is none."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    block = []
+    for line in lines[1:]:
+        if line.strip() in ("---", "..."):
+            break
+        block.append(line)
+    else:
+        return None
+    for index, line in enumerate(block):
+        match = re.match(r"description\s*:(.*)$", line)
+        if not match:
+            continue
+        value = match.group(1).strip()
+        if value in ("", ">", "|", ">-", "|-", ">+", "|+"):
+            parts = []
+            for following in block[index + 1 :]:
+                if following.strip() and not following.startswith((" ", "\t")):
+                    break
+                parts.append(following.strip())
+            value = " ".join(part for part in parts if part)
+        return value.strip("\"'").strip()
+    return None
+
+
+def read_skills(base):
+    base = Path(base)
+    if not _is_dir(base):
+        return []
+    skills = []
+    try:
+        folders = sorted(base.iterdir())
+    except OSError:
+        return []
+    for folder in folders:
+        path = folder / "SKILL.md"
+        if _is_dir(folder) and _is_file(path):
+            skills.append(
+                {
+                    "name": folder.name,
+                    "path": str(path),
+                    "description": frontmatter_description(read_text(path)),
+                }
+            )
+    return skills
+
+
+def repository_root(folder):
+    """The git repository root for a folder, or the folder when there is none.
+
+    A git worktree gives its main repository's root, because worktrees share
+    one memory folder.
+    """
+    folder = Path(folder)
+    for candidate in [folder] + list(folder.parents):
+        git = candidate / ".git"
+        if _is_dir(git):
+            return candidate
+        if _is_file(git):
+            pointer = read_text(git).strip().replace("\\", "/")
+            if pointer.startswith("gitdir:") and "/.git/worktrees/" in pointer:
+                return Path(pointer[len("gitdir:") :].strip().split("/.git/worktrees/")[0])
+            return candidate
+    return folder
+
+
+def memory_folder_name(path):
+    """How Claude Code names a project's folder under ~/.claude/projects (seen on macOS)."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(path))
+
+
+def _memory(home, folder):
+    path = Path(home) / ".claude" / "projects" / memory_folder_name(repository_root(folder)) / "memory" / "MEMORY.md"
+    entry = {"path": str(path), "exists": _is_file(path), "lines": 0, "bytes": 0}
+    if entry["exists"]:
+        entry["lines"] = count_lines(read_text(path))
+        try:
+            entry["bytes"] = os.path.getsize(path)
+        except OSError:
+            pass
+    return entry
+
+
+def _mark_agents_reached_another_way(files, imports):
+    """An AGENTS.md that a loaded file imports, or links to, is loaded after all."""
+    loaded = [f for f in files if f["status"] != "not_loaded"]
+    imported = {entry["path"]: entry for entry in imports if entry["exists"]}
+    for entry in files:
+        if entry["status"] != "not_loaded" or entry["name"] != "AGENTS.md":
+            continue
+        via = imported.get(entry["path"])
+        twin = next((f for f in loaded if _same_file(f["path"], entry["path"])), None)
+        if via:
+            entry["status"] = "launch" if via["launch"] else "on_demand"
+            entry["why"] = "imported by %s" % via["from"]
+        elif twin:
+            entry["status"] = twin["status"]
+            entry["why"] = "the same file as %s" % twin["path"]
+
+
+def discover_project(home, folder):
+    home, folder = Path(home), Path(folder)
+    user_file = home / ".claude" / "CLAUDE.md"
+    launch = launch_folders(folder)
+    files = []
+
+    # CLAUDE.md files in the folder and above it load when Claude Code starts.
+    # The user-level file is listed once, under the user's own setup.
+    for place in launch:
+        for name in CLAUDE_NAMES:
+            path = place / name
+            if _is_file(path) and not _same_file(path, user_file):
+                where = "in the project folder" if place == folder else "in a folder above the project folder"
+                files.append(_instruction(path, "launch", where))
+    claude_md_in_path = bool(files)
+
+    # AGENTS.md is read only when none of those exist.
+    for place in launch:
+        for name in AGENTS_NAMES:
+            path = place / name
+            if not _is_file(path):
+                continue
+            if claude_md_in_path:
+                files.append(_instruction(path, "not_loaded", _OVERRIDDEN, problem="overridden"))
+            else:
+                files.append(_instruction(path, "launch", "no CLAUDE.md in or above the project folder"))
+
+    # Files in subfolders load once Claude works in that subfolder.
+    for current, dirs, _names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS)
+        place = Path(current)
+        if place == folder:
+            continue
+        own = [place / name for name in CLAUDE_NAMES if _is_file(place / name)]
+        for path in own:
+            files.append(_instruction(path, "on_demand", "in a subfolder, read once Claude works there"))
+        for name in AGENTS_NAMES:
+            path = place / name
+            if not _is_file(path):
+                continue
+            if claude_md_in_path:
+                files.append(_instruction(path, "not_loaded", _OVERRIDDEN, problem="overridden"))
+            elif own:
+                why = "the CLAUDE.md in the same folder is read in its place"
+                files.append(_instruction(path, "not_loaded", why, problem="overridden"))
+            else:
+                files.append(_instruction(path, "on_demand", "in a subfolder, read once Claude works there"))
+
+    _misnamed(launch, files)
+
+    # With nothing loaded for this folder, a file one folder over is the
+    # likely cause: it reads as the project's instructions and is never loaded.
+    if not any(f["status"] == "launch" for f in files):
+        try:
+            siblings = sorted(p for p in folder.parent.iterdir() if _is_dir(p))
+        except OSError:
+            siblings = []
+        for sibling in siblings:
+            if sibling == folder or sibling.name.startswith(".") or sibling.name in SKIP_DIRS:
+                continue
+            for name in CLAUDE_NAMES + ("AGENTS.md",):
+                path = sibling / name
+                if _is_file(path):
+                    files.append(
+                        _instruction(
+                            path,
+                            "not_loaded",
+                            "it is in a folder beside %s, so it is not read there" % folder,
+                            problem="beside",
+                            wanted=str(folder / "CLAUDE.md"),
+                        )
+                    )
+
+    roots = [(f["path"], f["text"], f["status"] == "launch") for f in files if f["status"] != "not_loaded"]
+    imports = collect_imports(roots, home)
+    _mark_agents_reached_another_way(files, imports)
+
+    return {
+        "folder": str(folder),
+        "instructions": files,
+        "imports": imports,
+        "settings": [
+            read_settings(folder / ".claude" / "settings.json"),
+            read_settings(folder / ".claude" / "settings.local.json"),
+        ],
+        "skills": read_skills(folder / ".claude" / "skills"),
+        "memory": _memory(home, folder),
+        "has_code": any(_is_file(folder / name) for name in CODE_SIGNS),
+    }
+
+
+def discover(home, folders):
+    """Everything the checks need: the user's own setup and one entry per project folder."""
+    home = Path(home)
+    user_file = home / ".claude" / "CLAUDE.md"
+    instructions = []
+    if _is_file(user_file):
+        instructions.append(_instruction(user_file, "launch", "your own file, read in every project"))
+    return {
+        "home": str(home),
+        "user": {
+            "instructions": instructions,
+            "imports": collect_imports([(f["path"], f["text"], True) for f in instructions], home),
+            "settings": read_settings(home / ".claude" / "settings.json"),
+            "skills": read_skills(home / ".claude" / "skills"),
+        },
+        "projects": [discover_project(home, folder) for folder in folders],
+    }
+
+
+# ---------------------------------------------------------------------------
+# The checks
+# ---------------------------------------------------------------------------
+
+READ_ON = "read 2026-12-08"
+MEMORY_GUIDE = "Anthropic, How Claude remembers your project, https://code.claude.com/docs/en/memory, " + READ_ON
+BEST_PRACTICES = "Anthropic, Best practices for Claude Code, https://code.claude.com/docs/en/best-practices, " + READ_ON
+PERMISSION_MODES = "Anthropic, Permission modes, https://code.claude.com/docs/en/permission-modes, " + READ_ON
+SKILLS_GUIDE = "Anthropic, Extend Claude with skills, https://code.claude.com/docs/en/skills, " + READ_ON
+SETTINGS_GUIDE = "Anthropic, Settings files and precedence, https://code.claude.com/docs/en/settings, " + READ_ON
+PERMISSIONS_GUIDE = "Anthropic, Configure permissions, https://code.claude.com/docs/en/permissions, " + READ_ON
+SANDBOX_GUIDE = "Anthropic, Configure the sandboxed Bash tool, https://code.claude.com/docs/en/sandboxing, " + READ_ON
+
+LINE_LIMIT = 200  # Anthropic's target for an instructions file, and what loads of MEMORY.md
+MEMORY_BYTE_LIMIT = 25000
+
+# A line that names a way to check the work. Plain words such as "make sure"
+# or "build trust" must not match, so each tool needs its command form.
+_VERIFY = re.compile(
+    r"""(?x)
+      \b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|lint|build|typecheck|type-check|check|verify)\b
+    | \b(?:npm|pnpm|yarn|bun)\s+run\s+(?:test|lint|build|typecheck|check|verify)[\w:.-]*
+    | \bnpx\s+(?:jest|vitest|eslint|tsc|playwright|cypress|mocha)\b
+    | \b(?:pytest|py\.test|unittest|ruff|flake8|pylint|mypy|pyright)\b(?!-)
+    | \b(?:jest|vitest|eslint|tsc|rspec|rubocop|phpunit|shellcheck|golangci-lint|xcodebuild|ctest)\b(?!-)
+    | \bmake\s+(?:test|tests|lint|build|check|ci|all|verify|fmt|format)\b
+    | \b(?:go|cargo|dotnet|swift|deno)\s+(?:test|build|vet|check|clippy|lint)\b
+    | \b(?:mvn|gradle)\s+[\w:-]+ | (?:\./)?gradlew\b
+    | \b(?:tox|nox|pre-commit)\s+(?:run|-e|-s)\b
+    | \b(?:uv|poetry|pipenv|bundle)\s+(?:run|exec)\s+\S+
+    | \bplaywright\s+test\b | \bcypress\s+run\b | \bterraform\s+(?:validate|plan)\b
+    | (?:\./|\bbash\s+|\bsh\s+)[\w./-]*(?:test|lint|check|verify|build)[\w./-]*\.sh\b
+    | \bpython3?\s+(?:-m\s+)?[\w./-]*test[\w./-]*
+    """
+)
+
+_SPAN_BODY = re.compile(r"`([^`\n]+)`")
+_NOT_A_PATH = re.compile(r"""[\s*?<>{}$|()\[\]=,;:"'\\]""")
+
+
+def _quote(line, limit=160):
+    line = line.strip()
+    return '"%s"' % (line if len(line) <= limit else line[: limit - 3] + "...")
+
+
+def _unique(entries):
+    seen, out = set(), []
+    for entry in entries:
+        if entry["path"] not in seen:
+            seen.add(entry["path"])
+            out.append(entry)
+    return out
+
+
+def _loaded_files(setup):
+    files = list(setup["user"]["instructions"])
+    for project in setup["projects"]:
+        files += [f for f in project["instructions"] if f["status"] != "not_loaded"]
+    return _unique(files)
+
+
+def _passed(*found):
+    return {"outcome": "passed", "found": list(found), "change": [], "reason": ""}
+
+
+def _failed(found, change):
+    return {"outcome": "failed", "found": list(found), "change": list(dict.fromkeys(change)), "reason": ""}
+
+
+def _not_counted(reason):
+    return {"outcome": "not_counted", "found": [], "change": [], "reason": reason}
+
+
+def check_instructions_load(setup):
+    missing, found = [], []
+    for project in setup["projects"]:
+        loaded = [f for f in project["instructions"] if f["status"] == "launch"]
+        if loaded:
+            found.append("%s: %s loads when Claude Code starts" % (project["folder"], loaded[0]["path"]))
+        else:
+            missing.append(project["folder"])
+    if missing:
+        return _failed(
+            ["%s has no instructions file that loads when Claude Code starts there" % folder for folder in missing],
+            ["Add %s. Typing /init in Claude Code writes a first one." % os.path.join(folder, "CLAUDE.md") for folder in missing],
+        )
+    return _passed(*found)
+
+
+def check_no_stray_instructions(setup):
+    stray = _unique(f for project in setup["projects"] for f in project["instructions"] if f["status"] == "not_loaded")
+    if not stray:
+        return _passed("every instructions file found is one Claude Code loads")
+    found, change = [], []
+    for entry in stray:
+        found.append("%s is not loaded: %s" % (entry["path"], entry["why"]))
+        if entry["problem"] == "misnamed":
+            change.append("Rename %s to %s." % (entry["path"], entry["wanted"]))
+        elif entry["problem"] == "beside":
+            change.append(
+                "If %s is meant for that project, move it to %s, or start Claude Code in %s."
+                % (entry["path"], entry["wanted"], os.path.dirname(entry["path"]))
+            )
+        else:
+            change.append(
+                "To have an AGENTS.md read, add a line with @ and its path to the CLAUDE.md that is read "
+                "in its place, or remove that CLAUDE.md so Claude Code falls back to AGENTS.md."
+            )
+    return _failed(found, change)
+
+
+def check_instructions_are_short(setup):
+    files = _loaded_files(setup)
+    if not files:
+        return _not_counted("no instructions file is loaded")
+    long = [f for f in files if f["lines"] >= LINE_LIMIT]
+    if not long:
+        return _passed("%d instructions file(s), the longest has %d lines" % (len(files), max(f["lines"] for f in files)))
+    return _failed(
+        ["%s has %d lines" % (f["path"], f["lines"]) for f in long],
+        [
+            "Cut each file to under %d lines. Move out what Claude does not need in every session: "
+            "steps for one kind of task go into a skill, and rules for one part of the code go into "
+            "a file under .claude/rules/ scoped to those paths." % LINE_LIMIT
+        ],
+    )
+
+
+def _permissions(settings):
+    permissions = (settings["data"] or {}).get("permissions")
+    return permissions if isinstance(permissions, dict) else {}
+
+
+def _settings_files(setup):
+    """Every settings file looked at, each one once: the user's own, then each project's.
+
+    When the home folder itself is checked, its project file is the user's own file.
+    """
+    files = [setup["user"]["settings"]]
+    for project in setup["projects"]:
+        files += project["settings"]
+    return _unique(files)
+
+
+def _could_not_be_read(files):
+    return "; ".join("%s could not be read: %s" % (s["path"], s["error"]) for s in _unique(files))
+
+
+def check_settings_files_are_valid(setup):
+    files = [s for s in _settings_files(setup) if s["exists"]]
+    if not files:
+        return _not_counted("no settings file exists")
+    broken = [s for s in files if s["error"]]
+    if broken:
+        return _failed(
+            ["Claude Code cannot load %s: %s" % (s["path"], s["error"]) for s in broken],
+            [
+                "Fix each file named above, or let Claude Code fix it from the dialog it shows when a session "
+                "starts. While a file is broken, nothing in it is in effect, including its permission rules, "
+                "hooks and sandbox settings. Run claude doctor in a terminal for the details of each error."
+            ],
+        )
+    return _passed(*("%s is valid JSON" % s["path"] for s in files))
+
+
+# Last path parts of a Read rule that cover a file named .env. A rule for
+# .envrc, .env.example or .env.* alone leaves .env itself readable.
+_ENV_FILE_PATTERNS = {".env", ".env*", "*.env", "*.env*"}
+
+
+def _denies_env(settings):
+    deny = _permissions(settings).get("deny")
+    if not isinstance(deny, list):
+        return False
+    for rule in deny:
+        match = re.fullmatch(r"Read\((.+)\)", rule) if isinstance(rule, str) else None
+        if match and match.group(1).rsplit("/", 1)[-1] in _ENV_FILE_PATTERNS:
+            return True
+    return False
+
+
+def check_secrets_are_denied(setup):
+    # Nothing here may print a value from a settings file: they can hold keys.
+    user = setup["user"]["settings"]
+    if _denies_env(user):
+        return _passed("a deny rule for .env files is in %s" % user["path"])
+    uncovered, unreadable, found = [], [], []
+    for project in setup["projects"]:
+        scopes = [user] + project["settings"]
+        covering = next((s for s in project["settings"] if _denies_env(s)), None)
+        broken = [s for s in scopes if s["error"]]
+        if covering:
+            found.append("a deny rule for .env files is in %s" % covering["path"])
+        elif broken:
+            unreadable += broken
+        else:
+            read = [s["path"] for s in scopes if s["exists"]]
+            uncovered.append(
+                "no rule denies reading .env files in %s (%s)"
+                % (project["folder"], "settings read: " + ", ".join(read) if read else "no settings file exists")
+            )
+    if uncovered:
+        return _failed(
+            uncovered,
+            [
+                'Add "Read(./.env)" and "Read(./.env.*)" to permissions.deny in %s. '
+                "A deny rule holds in every permission mode." % user["path"]
+            ],
+        )
+    if unreadable:
+        return _not_counted(_could_not_be_read(unreadable))
+    return _passed(*found)
+
+
+def check_bypass_is_not_default(setup):
+    # Only the user-level file can make bypass the default. A bypass default
+    # in project settings has no effect.
+    user = setup["user"]["settings"]
+    if user["error"]:
+        return _not_counted(_could_not_be_read([user]))
+    if not user["exists"]:
+        return _passed("no user settings file, so Claude Code starts in its standard mode")
+    if _permissions(user).get("defaultMode") == "bypassPermissions":
+        return _failed(
+            ["%s makes permission bypass the default mode" % user["path"]],
+            [
+                "Remove permissions.defaultMode from %s, or set it to another mode. "
+                "Bypass is meant for a container or virtual machine you can throw away." % user["path"]
+            ],
+        )
+    return _passed("permission bypass is not the default mode in %s" % user["path"])
+
+
+# A shell tool's name alone, or with nothing but wildcards after it. A rule with
+# any other text, such as Bash(git *), names what it allows and is left alone.
+_EVERY_SHELL_COMMAND = re.compile(r"(?:Bash|PowerShell)(?:\((?:\*+|:\*)\))?")
+
+
+def _allows_every_shell_command(settings):
+    allow = _permissions(settings).get("allow")
+    return isinstance(allow, list) and any(
+        isinstance(rule, str) and _EVERY_SHELL_COMMAND.fullmatch(rule) for rule in allow
+    )
+
+
+def check_no_allow_rule_for_every_command(setup):
+    # Allow rules add up across every settings file, so one such rule anywhere is enough.
+    files = _settings_files(setup)
+    open_files = [s for s in files if _allows_every_shell_command(s)]
+    if open_files:
+        return _failed(
+            ["an allow rule in %s approves every shell command" % s["path"] for s in open_files],
+            [
+                "Remove the allow rule that is only the tool name, Bash or PowerShell, alone or with (*) after it. "
+                "Allow the commands you run often by name instead, such as Bash(npm test). "
+                "A rule for the tool name alone lets Claude run any command without asking."
+            ],
+        )
+    broken = [s for s in files if s["error"]]
+    if broken:
+        return _not_counted(_could_not_be_read(broken))
+    read = [s["path"] for s in files if s["exists"]]
+    if not read:
+        return _passed("no settings file exists, so no rule approves a command ahead of time")
+    return _passed("no allow rule approves every shell command in the settings read: " + ", ".join(read))
+
+
+def _sandbox_setting(settings):
+    """True or False when the file sets sandbox.enabled to one of them. None when it does not."""
+    sandbox = (settings["data"] or {}).get("sandbox")
+    enabled = sandbox.get("enabled") if isinstance(sandbox, dict) else None
+    return enabled if isinstance(enabled, bool) else None
+
+
+def check_sandbox_is_on(setup):
+    if sys.platform == "win32":
+        return _not_counted("the sandbox does not run on Windows outside WSL2")
+    user = setup["user"]["settings"]
+    off, unreadable, found = [], [], []
+    for project in setup["projects"]:
+        # The nearest file that sets it decides: project local, then shared project, then the
+        # user's own. A file that cannot be read may have set it, so the search stops there.
+        for settings in project["settings"][::-1] + [user]:
+            enabled = _sandbox_setting(settings)
+            if settings["error"]:
+                unreadable.append(settings)
+            elif enabled:
+                found.append("the sandbox is turned on in %s" % settings["path"])
+            elif enabled is False:
+                off.append("the sandbox is turned off for %s in %s" % (project["folder"], settings["path"]))
+            else:
+                continue
+            break
+        else:
+            off.append("no settings file turns the sandbox on for %s" % project["folder"])
+    if off:
+        return _failed(
+            off,
+            [
+                "Set sandbox.enabled to true in %s, and remove any project setting that turns it off. "
+                "Running /sandbox in a session turns it on for that one project. The sandbox is off until "
+                "you turn it on, and without it a shell command can still read a file that a deny rule covers."
+                % user["path"]
+            ],
+        )
+    if unreadable:
+        return _not_counted(_could_not_be_read(unreadable))
+    return _passed(*dict.fromkeys(found))
+
+
+def _launch_texts(setup, project):
+    """(path, text, imported) for everything loaded at launch in a project.
+
+    That is its instruction files, the user's own file, and the files they import.
+    """
+    files = [f for f in project["instructions"] if f["status"] == "launch"]
+    texts = [(f["path"], f["text"], False) for f in files + setup["user"]["instructions"]]
+    for entry in project["imports"] + setup["user"]["imports"]:
+        if entry["launch"] and entry["exists"]:
+            texts.append((entry["path"], entry["text"], True))
+    return texts
+
+
+def _first_verify_line(texts):
+    for path, text, imported in texts:
+        for number, line in enumerate(text.splitlines(), 1):
+            if _VERIFY.search(line):
+                if imported:
+                    # An import can point at any file on disk, a settings
+                    # file included, so its lines are never quoted.
+                    return "%s, line %d (an imported file, so the line is not shown)" % (path, number)
+                return "%s, line %d: %s" % (path, number, _quote(line))
+    return None
+
+
+def check_names_how_to_verify(setup):
+    found, failed, no_code = [], [], 0
+    for project in setup["projects"]:
+        if not project["has_code"]:
+            no_code += 1
+            continue
+        if not any(f["status"] == "launch" for f in project["instructions"]):
+            continue
+        texts = _launch_texts(setup, project)
+        hit = _first_verify_line(texts)
+        if hit:
+            found.append(hit)
+        else:
+            failed.append(
+                "%s: no test, lint or build command in %s" % (project["folder"], ", ".join(path for path, _, _ in texts))
+            )
+    if failed:
+        return _failed(
+            failed,
+            [
+                "Name the command that shows the work is right, such as the test, lint or build command, "
+                "in the project's CLAUDE.md. Claude can then check its own work before it stops."
+            ],
+        )
+    if found:
+        return _passed(*found)
+    if no_code:
+        return _not_counted("no folder checked shows a sign of code, such as a package or build file")
+    return _not_counted("no instructions file is loaded")
+
+
+def path_mentions(text):
+    """Yield (line number, line, path) for each file path written in backticks.
+
+    Only text that is clearly a file path counts: it has a slash and ends in
+    a file ending. Patterns, placeholders and commands are left alone.
+    """
+    for number, line in prose_lines(text):
+        for match in _SPAN_BODY.finditer(line):
+            body = re.sub(r"(:\d+)+$", "", match.group(1).strip()).split("#", 1)[0]
+            if "/" not in body or body.startswith(("@", "-")) or _NOT_A_PATH.search(body):
+                continue
+            if _HAS_ENDING.search(body.rsplit("/", 1)[-1]):
+                yield number, line, body
+
+
+def _mention_is_missing(mention, file_path, folders, home):
+    """True when a path points into a folder that exists, at a file that does not.
+
+    People write paths from the file's own folder or from the project root, so
+    both are tried. A path into a folder that exists nowhere is left alone: it
+    is an example, a file a run will make, or not a path at all.
+    """
+    places = [home] if mention.startswith("~/") else [Path(file_path).parent] + list(folders)
+    targets = [expand_path(mention, place, home) for place in places]
+    if any(_exists(target) for target in targets):
+        return False
+    return any(_is_dir(target.parent) for target in targets)
+
+
+def check_no_missing_references(setup):
+    files = _loaded_files(setup)
+    if not files:
+        return _not_counted("no instructions file is loaded")
+    missing, checked = [], 0
+
+    def look(entry, folders):
+        nonlocal checked
+        for number, line, mention in path_mentions(entry["text"]):
+            checked += 1
+            if _mention_is_missing(mention, entry["path"], folders, setup["home"]):
+                missing.append(
+                    "%s, line %d names %s, which does not exist: %s" % (entry["path"], number, mention, _quote(line))
+                )
+
+    def look_at_imports(imports):
+        nonlocal checked
+        for entry in imports:
+            checked += 1
+            if not entry["exists"]:
+                missing.append(
+                    "%s, line %d imports %s, which does not exist: %s"
+                    % (entry["from"], entry["line_number"], entry["path"], _quote(entry["line"]))
+                )
+
+    # The user's own file is read in every project, so its paths are tried
+    # from its own folder only, never from a project root.
+    for entry in setup["user"]["instructions"]:
+        look(entry, [])
+    look_at_imports(setup["user"]["imports"])
+    seen = {f["path"] for f in setup["user"]["instructions"]}
+    for project in setup["projects"]:
+        folders = [project["folder"], str(repository_root(project["folder"]))]
+        for entry in project["instructions"]:
+            if entry["status"] != "not_loaded" and entry["path"] not in seen:
+                seen.add(entry["path"])
+                look(entry, folders)
+        look_at_imports(project["imports"])
+    missing = list(dict.fromkeys(missing))
+    if missing:
+        return _failed(missing, ["Correct each path or take the line out. Claude acts on these lines as if the files were there."])
+    if checked:
+        return _passed("%d file reference(s) checked, all exist" % checked)
+    return _passed("the instructions files name no files")
+
+
+def check_imports_are_small(setup):
+    imports = list(setup["user"]["imports"])
+    for project in setup["projects"]:
+        imports += project["imports"]
+    imports = _unique(entry for entry in imports if entry["launch"] and entry["exists"])
+    if not imports:
+        return _not_counted("no instructions file that loads at launch imports another file")
+    large = [entry for entry in imports if entry["lines"] > LINE_LIMIT]
+    if not large:
+        return _passed("%d imported file(s), the longest has %d lines" % (len(imports), max(e["lines"] for e in imports)))
+    return _failed(
+        ["%s has %d lines and is imported by %s" % (e["path"], e["lines"], e["from"]) for e in large],
+        [
+            "An imported file loads in full, in every session, with the file that names it. Take the @ off "
+            "and name the path in plain text so Claude opens it only when needed, or move the content into a skill."
+        ],
+    )
+
+
+def check_memory_fits(setup):
+    memories = _unique(project["memory"] for project in setup["projects"] if project["memory"]["exists"])
+    if not memories:
+        return _not_counted("no memory file was found for the folders checked")
+    over = [m for m in memories if m["lines"] > LINE_LIMIT or m["bytes"] > MEMORY_BYTE_LIMIT]
+    if not over:
+        return _passed(*["%s has %d lines and %d bytes" % (m["path"], m["lines"], m["bytes"]) for m in memories])
+    return _failed(
+        [
+            "%s has %d lines and %d bytes. Claude Code loads the first %d lines or 25KB, and the rest is left out."
+            % (m["path"], m["lines"], m["bytes"], LINE_LIMIT)
+            for m in over
+        ],
+        [
+            "Cut MEMORY.md down to a short index and move the detail into other files in the same folder, "
+            "which Claude reads when it needs them. Typing /memory in Claude Code opens it."
+        ],
+    )
+
+
+def check_skills_have_descriptions(setup):
+    skills = list(setup["user"]["skills"])
+    for project in setup["projects"]:
+        skills += project["skills"]
+    skills = _unique(skills)
+    if not skills:
+        return _not_counted("no skills were found in ~/.claude/skills or in a project's .claude/skills")
+    without = [s for s in skills if not s["description"]]
+    if not without:
+        return _passed("%d skill(s), each with a description" % len(skills))
+    return _failed(
+        ["the skill %s has no description (%s)" % (s["name"], s["path"]) for s in without],
+        [
+            "Add a description to the top of each SKILL.md. A description should state what the skill does "
+            "and when to use it, because Claude picks a skill by its description."
+        ],
+    )
+
+
+# The order is the order of importance. It is fixed here and nowhere else.
+CHECKS = (
+    (
+        "Each project folder checked has an instructions file where Claude Code loads it",
+        "an instructions file loads",
+        MEMORY_GUIDE,
+        check_instructions_load,
+    ),
+    (
+        "No instructions file sits in a folder, or under a name, that Claude Code does not load",
+        "no stray instructions file",
+        MEMORY_GUIDE,
+        check_no_stray_instructions,
+    ),
+    (
+        "Each instructions file is under 200 lines",
+        "instructions files are short",
+        MEMORY_GUIDE,
+        check_instructions_are_short,
+    ),
+    (
+        "Every settings file is valid JSON, so Claude Code does not skip it",
+        "settings files are valid",
+        SETTINGS_GUIDE,
+        check_settings_files_are_valid,
+    ),
+    (
+        "Settings deny reading secrets files such as .env",
+        "secrets files are denied",
+        BEST_PRACTICES,
+        check_secrets_are_denied,
+    ),
+    (
+        "Permission bypass is not the default mode",
+        "bypass is not the default",
+        PERMISSION_MODES,
+        check_bypass_is_not_default,
+    ),
+    (
+        "No allow rule approves every shell command",
+        "no allow rule for every command",
+        PERMISSIONS_GUIDE,
+        check_no_allow_rule_for_every_command,
+    ),
+    (
+        "The sandbox is on for shell commands",
+        "the sandbox is on",
+        SANDBOX_GUIDE,
+        check_sandbox_is_on,
+    ),
+    (
+        "The instructions file names how to check the work: a test, lint or build command",
+        "names how to check the work",
+        BEST_PRACTICES,
+        check_names_how_to_verify,
+    ),
+    (
+        "The instructions file refers to no file that is missing",
+        "no missing file references",
+        MEMORY_GUIDE,
+        check_no_missing_references,
+    ),
+    (
+        "Imports do not pull large documents into every session",
+        "imports are small",
+        MEMORY_GUIDE
+        + ". The 200-line limit for an imported file is this check's own. Anthropic gives that number for instruction files.",
+        check_imports_are_small,
+    ),
+    (
+        "The memory file is within the size that loads: 200 lines or 25KB",
+        "the memory file fits",
+        MEMORY_GUIDE,
+        check_memory_fits,
+    ),
+    (
+        "Every skill has a description",
+        "skills have descriptions",
+        SKILLS_GUIDE,
+        check_skills_have_descriptions,
+    ),
+)
+
+
+def run_checks(setup):
+    results = []
+    for number, (title, short, source, check) in enumerate(CHECKS, 1):
+        result = {"number": number, "title": title, "short": short}
+        try:
+            result.update(check(setup))
+        except Exception as error:  # the other checks still give a score
+            result.update(_not_counted("this check stopped with an error (%s)" % type(error).__name__))
+        result["source"] = source
+        results.append(result)
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Score, report and command line
+# ---------------------------------------------------------------------------
+
+
+def score(results):
+    """Checks passed, out of checks that were counted. A check not counted is in neither number."""
+    passed = sum(1 for r in results if r["outcome"] == "passed")
+    failed = sum(1 for r in results if r["outcome"] == "failed")
+    return {"passed": passed, "counted": passed + failed}
+
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _visible(line):
+    """Show control characters as text, so a quoted line cannot drive the terminal."""
+    return _CONTROL.sub(lambda match: "\\x%02x" % ord(match.group(0)), line)
+
+
+READ_ONLY_NOTE = "This check read setup files only. It changed no setup file and sent nothing."
+NO_SCORE = "No score can be given: none of the checks had anything to look at."
+NOTHING_TO_IMPROVE = "Nothing to improve: every check that was counted passed."
+IMPROVE_HEADING = "What to improve, most important first"
+
+
+def _score_line(results):
+    total = score(results)
+    if not total["counted"]:
+        return NO_SCORE
+    return "Score: %d of %d checks passed" % (total["passed"], total["counted"])
+
+
+def _with_outcome(results, outcome):
+    return [r for r in results if r["outcome"] == outcome]
+
+
+def render_text(folders, results):
+    failed, skipped, passed = (_with_outcome(results, name) for name in ("failed", "not_counted", "passed"))
+    total = score(results)
+
+    lines = ["Claude Code setup check", ""]
+    if len(folders) == 1:
+        lines.append("Folder checked: %s" % folders[0])
+    else:
+        lines.append("Folders checked:")
+        lines += ["  - %s" % folder for folder in folders]
+    lines += [READ_ONLY_NOTE, ""]
+
+    lines.append(_score_line(results))
+
+    if failed:
+        lines += ["", IMPROVE_HEADING]
+        for r in failed:
+            lines += ["", "Check %d. %s" % (r["number"], r["title"]), "  Found:"]
+            lines += ["    - %s" % item for item in r["found"]]
+            lines.append("  Change:")
+            lines += ["    - %s" % item for item in r["change"]]
+            lines.append("  Source: %s" % r["source"])
+    elif total["counted"]:
+        lines += ["", NOTHING_TO_IMPROVE]
+
+    if skipped:
+        lines += ["", "Not counted"]
+        lines += ["  Check %d. %s: %s" % (r["number"], r["title"], r["reason"]) for r in skipped]
+    if passed:
+        lines += ["", "Passed: " + ", ".join("%d (%s)" % (r["number"], r["short"]) for r in passed)]
+    return "\n".join(_visible(line) for line in lines) + "\n"
+
+
+def render_json(folders, results):
+    return json.dumps({"folders": list(folders), "score": score(results), "checks": results}, indent=2) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# The PDF report
+# ---------------------------------------------------------------------------
+# Written by hand so the script needs nothing installed. Text only, on A4.
+
+PAGE_WIDTH, PAGE_HEIGHT, PAGE_MARGIN = 595, 842, 56  # points
+PAGE_BOTTOM = PAGE_MARGIN + 16  # room for the page number
+
+# Widths of Helvetica's characters from space to tilde, in thousandths of the font size.
+_HELVETICA = (
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556,
+    278, 278, 584, 584, 584, 556, 1015,
+    667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833,
+    722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611,
+    278, 278, 278, 469, 556, 333,
+    556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833,
+    556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500,
+    334, 260, 334, 584,
+)  # fmt: skip
+_BOLD_IS_WIDER_BY = 1.14
+
+BLACK, GREY, RED, GREEN = "0 g", "0.4 g", "0.72 0.11 0.11 rg", "0.1 0.45 0.2 rg"
+
+# style: (bold, size, line height, indent, space above, colour)
+_PDF_STYLES = {
+    "title": (True, 20, 26, 0, 0, BLACK),
+    "meta": (False, 9.5, 13, 0, 2, GREY),
+    "score": (True, 16, 22, 0, 16, BLACK),
+    "heading": (True, 12.5, 17, 0, 20, BLACK),
+    "status": (False, 9.5, 13, 78, 4, BLACK),
+    "check": (True, 10.5, 14.5, 0, 14, BLACK),
+    "label": (True, 9.5, 13, 12, 6, BLACK),
+    "item": (False, 9.5, 13, 24, 2, BLACK),
+    "line": (False, 9.5, 13, 0, 4, BLACK),
+    "source": (False, 8.5, 11.5, 12, 6, GREY),
+}
+_STATUS = {"passed": ("Passed", GREEN), "failed": ("To improve", RED), "not_counted": ("Not counted", GREY)}
+
+
+def _text_width(text, size, bold):
+    units = sum(_HELVETICA[ord(ch) - 32] if " " <= ch <= "~" else 600 for ch in text)
+    return units * size / 1000 * (_BOLD_IS_WIDER_BY if bold else 1)
+
+
+def _wrap(text, width, size, bold):
+    """Break text into lines that fit. A path longer than a line is cut after a slash where it can be."""
+    lines, current = [], ""
+    for word in text.split(" "):
+        candidate = current + " " + word if current else word
+        if _text_width(candidate, size, bold) <= width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+        while _text_width(word, size, bold) > width:
+            cut = len(word)
+            while cut > 1 and _text_width(word[:cut], size, bold) > width:
+                cut -= 1
+            slash = word.rfind("/", cut // 2, cut)
+            cut = slash + 1 if slash > 0 else cut
+            lines.append(word[:cut])
+            word = word[cut:]
+        current = word
+    lines.append(current)
+    return lines
+
+
+def _pdf_blocks(folders, results, today):
+    """The report as (style, text, mark) rows. A mark is drawn in the margin beside the first line."""
+    failed, skipped = _with_outcome(results, "failed"), _with_outcome(results, "not_counted")
+    bullet = ("\u2022", BLACK, False)
+
+    blocks = [("title", "Claude Code setup check", None), ("meta", "Report date: %s" % today, None)]
+    if len(folders) == 1:
+        blocks.append(("meta", "Folder checked: %s" % folders[0], None))
+    else:
+        blocks.append(("meta", "Folders checked:", None))
+        blocks += [("meta", "    %s" % folder, None) for folder in folders]
+    blocks += [("meta", READ_ONLY_NOTE, None), ("score", _score_line(results), None), ("heading", "The checks", None)]
+    for r in results:
+        word, colour = _STATUS[r["outcome"]]
+        blocks.append(("status", "%d. %s" % (r["number"], r["title"]), (word, colour, True)))
+
+    if failed:
+        blocks.append(("heading", IMPROVE_HEADING, None))
+        for r in failed:
+            blocks.append(("check", "Check %d. %s" % (r["number"], r["title"]), None))
+            blocks.append(("label", "Found", None))
+            blocks += [("item", item, bullet) for item in r["found"]]
+            blocks.append(("label", "Change", None))
+            blocks += [("item", item, bullet) for item in r["change"]]
+            blocks.append(("source", "Source: %s" % r["source"], None))
+    elif score(results)["counted"]:
+        blocks.append(("line", NOTHING_TO_IMPROVE, None))
+
+    if skipped:
+        blocks.append(("heading", "Not counted", None))
+        blocks += [("line", "Check %d. %s: %s" % (r["number"], r["title"], r["reason"]), None) for r in skipped]
+    return blocks
+
+
+def _pdf_text(x, y, text, size, bold, colour):
+    data = _visible(text).encode("cp1252", "replace")
+    data = data.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+    start = "%s BT /F%d %s Tf %.2f %.2f Td (" % (colour, 2 if bold else 1, size, x, y)
+    return start.encode("ascii") + data + b") Tj ET\n"
+
+
+def _pdf_pages(blocks):
+    """Lay the rows out top to bottom and return one content stream per page."""
+    pages, top = [[]], PAGE_HEIGHT - PAGE_MARGIN
+    y = top
+    for style, text, mark in blocks:
+        bold, size, height, indent, above, colour = _PDF_STYLES[style]
+        lines = _wrap(text, PAGE_WIDTH - 2 * PAGE_MARGIN - indent, size, bold)
+        if y < top:
+            y -= above
+        # A heading stays with at least the two lines that follow it.
+        needed = height * (3 if style in ("heading", "check", "label") else 1)
+        for index, line in enumerate(lines):
+            if y - (needed if index == 0 else height) < PAGE_BOTTOM:
+                pages.append([])
+                y = top
+            y -= height
+            if index == 0 and mark:
+                word, mark_colour, mark_bold = mark
+                mark_x = PAGE_MARGIN if mark_bold else PAGE_MARGIN + indent - 10
+                pages[-1].append(_pdf_text(mark_x, y, word, size, mark_bold, mark_colour))
+            pages[-1].append(_pdf_text(PAGE_MARGIN + indent, y, line, size, bold, colour))
+    for number, page in enumerate(pages, 1):
+        label = "Page %d of %d" % (number, len(pages))
+        right = PAGE_WIDTH - PAGE_MARGIN - _text_width(label, 8.5, False)
+        page.append(_pdf_text(PAGE_MARGIN, PAGE_MARGIN - 8, "Claude Code setup check", 8.5, False, GREY))
+        page.append(_pdf_text(right, PAGE_MARGIN - 8, label, 8.5, False, GREY))
+    return [b"".join(page) for page in pages]
+
+
+def render_pdf(folders, results, today):
+    """The result as the bytes of a PDF file. The same input gives the same bytes."""
+    streams = _pdf_pages(_pdf_blocks(folders, results, today))
+    first_page = 5
+    info = first_page + 2 * len(streams)
+    kids = " ".join("%d 0 R" % (first_page + 2 * index) for index in range(len(streams)))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        ("<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, len(streams))).encode("ascii"),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    ]
+    for index, stream in enumerate(streams):
+        page = (
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] "
+            "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents %d 0 R >>"
+            % (PAGE_WIDTH, PAGE_HEIGHT, first_page + 2 * index + 1)
+        )
+        objects.append(page.encode("ascii"))
+        objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream")
+    objects.append(b"<< /Title (Claude Code setup check) /Producer (hygiene_check.py) >>")
+
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    index_at = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R /Info %d 0 R >>\n" % (len(objects) + 1, info)
+    out += b"startxref\n%d\n%%%%EOF\n" % index_at
+    return bytes(out)
+
+
+REPORT_NAME = "claude-setup-report.pdf"
+
+
+def main(argv=None, home=None, out=None, err=None, today=None):
+    out = out or sys.stdout
+    err = err or sys.stderr
+    home = Path(home) if home else Path.home()
+    parser = argparse.ArgumentParser(
+        prog="hygiene_check.py",
+        description="Check a Claude Code setup and print a score with what to improve. "
+        "It reads setup files only, changes none of them and sends nothing. "
+        "It saves the same result as a PDF report.",
+    )
+    parser.add_argument("folders", nargs="*", help="project folders to check (default: the current folder)")
+    parser.add_argument("--pdf", metavar="FILE", help="where to save the PDF report (default: %s in your home folder)" % REPORT_NAME)
+    parser.add_argument("--json", action="store_true", help="print the result as JSON (for tests; the shape may change)")
+    args = parser.parse_args(argv)
+
+    folders = []
+    for name in args.folders or [os.getcwd()]:
+        folder = Path(name).expanduser().resolve()
+        if not _is_dir(folder):
+            print("Not a folder: %s" % folder, file=err)
+            return 2
+        if folder not in folders:
+            folders.append(folder)
+    report = Path(args.pdf).expanduser() if args.pdf else home / REPORT_NAME
+    # The report must never land on top of a setup file.
+    if report.suffix.lower() != ".pdf":
+        print("The report name must end in .pdf: %s" % report, file=err)
+        return 2
+    if os.path.islink(report):
+        print("The report cannot be saved through a link: %s" % report, file=err)
+        return 2
+
+    results = run_checks(discover(home, folders))
+    names = [str(folder) for folder in folders]
+    if args.json:
+        out.write(render_json(names, results))
+        return 0
+    try:
+        report.write_bytes(render_pdf(names, results, today or datetime.date.today().isoformat()))
+        saved = "PDF report saved: %s" % report
+    except OSError as error:
+        saved = "The PDF report could not be saved to %s (%s)" % (report, type(error).__name__)
+    out.write(render_text(names, results) + "\n" + _visible(saved) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
