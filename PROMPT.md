@@ -1,11 +1,11 @@
 # The prompt to paste
 
-Copy the block below into Claude Code, in the project folder you want checked. It assumes `hygiene_check.py` is saved in your home folder. If it is somewhere else, change the path in the second line.
+Copy the block below into Claude Code, in the project folder you want checked. Nothing needs saving first: the command downloads the script and runs it. Python 3.9 or later and curl must be installed.
 
 ```text
 Run this one command from the folder I am working in:
 
-python3 ~/hygiene_check.py
+curl -fsSL https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygiene_check.py | python3 -
 
 Then do these four things.
 

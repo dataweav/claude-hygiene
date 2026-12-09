@@ -1,41 +1,75 @@
 # Claude hygiene
 
-A check for a Claude Code setup. One script reads your setup files and prints a score and what to improve.
+Check your Claude Code setup in one command. You get a score and a short list of what to improve, on screen and as a PDF.
 
-## The check
+## Run it
 
-`hygiene_check.py` reads a Claude Code setup against thirteen checks. It prints a score, which is the number of checks passed out of the number counted, and then lists what to improve, most important first. It reads instruction files, skills, settings and the memory file. It changes no setup file and sends nothing. A check with nothing to look at, such as the skills check when there are no skills, is left out of the score, and the output says why.
+1. Open a terminal.
+2. Go to the folder where you start Claude Code. The check looks at that folder, so this step matters.
+3. Paste one line.
 
-**What it needs.** Python 3.9 or later. It uses the standard library only, so there is nothing to install. It has been run on macOS only.
-
-**Where to put it.** Save `hygiene_check.py` in your home folder. It installs nothing into the Claude setup it measures.
-
-**How to run it.** Paste the block from `PROMPT.md` into Claude Code, in the project folder you want checked. Claude runs the script, shows its output unchanged and adds advice under each failed check.
-
-**The PDF report.** Every run also saves the same result as a PDF, `claude-setup-report.pdf` in your home folder, and the last line of the output says where. A new run replaces the last report. `--pdf` saves it somewhere else, and the name must end in `.pdf`, so the report can never land on top of a setup file.
-
-It also runs from a terminal:
+**Mac or Linux**
 
 ```bash
-python3 ~/hygiene_check.py                    # checks the current folder
-python3 ~/hygiene_check.py ~/work/a ~/work/b  # checks the folders named
-python3 ~/hygiene_check.py --pdf ~/Desktop/setup.pdf   # saves the PDF report there
+cd ~/path/to/your-project
+curl -fsSL https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygiene_check.py | python3 -
 ```
 
-On Windows the command may be `python` or `py` in place of `python3`.
+**Windows (PowerShell)**
 
-**Tests.** `python3 -m unittest discover -s tests`. Every test builds a made-up home and project in a temporary folder, so none reads the real `~/.claude`.
+```powershell
+cd C:\path\to\your-project
+curl.exe -fsSL https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygiene_check.py | python -
+```
 
-### Limits
+The Windows line has not been tried. If `python` is not found, use `py` in its place.
 
-- Checks 9 and 10 read free text and can be wrong. Each finding quotes the line it judged.
-- Check 10 judges a path written in backticks only when the path points into a folder that exists. A path into a folder that does not exist is left alone, because it is usually an example or a file that a run creates.
-- Rules files under `.claude/rules/`, skills that come from plugins, and settings an organization manages are not read.
-- If Claude Code is set to load `AGENTS.md` alongside `CLAUDE.md`, check 2 wrongly reports the `AGENTS.md` as not loaded.
-- The memory file is found by the folder name Claude Code uses on macOS. How it is named on Windows is not known, so on Windows check 12 may report that no memory file was found.
-- Check 4 finds a settings file that is not valid JSON. It cannot see a file that Claude Code rejects for another reason, such as a value of the wrong type. Checks 5 to 8 read such a file as if it were in effect.
-- Check 7 looks for an allow rule that is only the tool name, `Bash` or `PowerShell`, alone or followed by `(*)`, `(**)` or `(:*)`. Anthropic's permissions guide names the first two forms. The other two are read from its wildcard rules and were not tried in Claude Code. A wide rule in another form, such as one that allows every command starting with `sudo`, is not reported. The check reads the settings of the folders it is given, so a rule in another project's settings is not seen.
-- Check 8 reads `sandbox.enabled` in the settings files. It cannot see a sandbox that an organization's settings or a command-line option turns on, and it cannot tell whether the sandbox is able to start. On Linux the sandbox needs two packages installed. On Windows outside WSL2 the sandbox does not run, so the check is not counted there.
+That is all. Nothing is installed and no file is kept except the report.
+
+**Rather read it first?** Download it, open it, then run it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygiene_check.py
+python3 hygiene_check.py
+```
+
+## What you need
+
+- **Python 3.9 or later.** Check with `python3 --version`. Nothing else to install.
+- **curl.** It comes with macOS, Linux and Windows 10 or later.
+- **A network connection for the download only.** The check itself sends nothing anywhere.
+- **To be in the right folder.** Claude Code loads its instruction file from the folder you start it in, so run the check from there. To check several folders, name them: `python3 hygiene_check.py ~/work/a ~/work/b`. With the one-line form, put the folders after the dash: `... | python3 - ~/work/a ~/work/b`.
+- **Claude Code does not need to be running.** The check reads files only.
+
+## What you get
+
+- **On screen:** `Score: 6 of 8 checks passed`, then what to improve, most important first. Each item says what was found, what to change and the Anthropic page behind it.
+- **A PDF of the same result:** `claude-setup-report.pdf` in your home folder. A new run replaces it. Save it elsewhere with `--pdf ~/Desktop/setup.pdf`. The name must end in `.pdf`.
+- **The same score every time** for the same setup. Code computes it. Nothing is judged by an AI.
+- **Checks with nothing to look at are not counted**, for example the skills check when you have no skills. The output says which and why.
+
+## What it does not do
+
+- It changes none of your files. The PDF is the only file it writes.
+- It never prints a value from a settings file, because those files can hold keys.
+- It does not fix anything. You make the changes, then run it again.
+
+## Inside Claude Code
+
+If you want Claude to add advice under each failed check, paste the block from `PROMPT.md` into Claude Code, in the project folder. Claude runs the check, shows the output unchanged and adds advice. It cannot change the score.
+
+## Limits
+
+- **Tested on macOS only.** The Windows commands above are untried.
+- **Checks 9 and 10 read free text and can be wrong.** Each finding quotes the line it judged.
+- **Check 10** judges a path written in backticks only when the path points into a folder that exists. Other paths are usually examples or files that a run creates.
+- **Not read:** rules files under `.claude/rules/`, skills that come from plugins, and settings that an organization manages.
+- **`AGENTS.md`:** if Claude Code is set to load it alongside `CLAUDE.md`, check 2 wrongly reports it as not loaded.
+- **Windows memory file:** the memory file is found by the folder name Claude Code uses on macOS. On Windows check 12 may report that no memory file was found.
+- **Check 4** finds a settings file that is not valid JSON. It cannot see a file that Claude Code rejects for another reason, such as a value of the wrong type. Checks 5 to 8 read such a file as if it were in effect.
+- **Check 7** looks for an allow rule that is only the tool name, `Bash` or `PowerShell`, alone or followed by `(*)`, `(**)` or `(:*)`. The last two forms are read from Anthropic's wildcard rules and were not tried in Claude Code. A wide rule in another form, such as one that allows every command starting with `sudo`, is not reported. It reads the settings of the folders it is given, so a rule in another project's settings is not seen.
+- **Check 8** reads `sandbox.enabled` in the settings files. It cannot see a sandbox that an organization's settings or a command-line option turns on, and it cannot tell whether the sandbox is able to start. On Linux the sandbox needs two packages installed. On Windows outside WSL2 the sandbox does not run, so the check is not counted there.
+- **Local settings file:** inside a git repository Claude Code may keep `.claude/settings.local.json` at the repository root. The check reads it only from the folder you give. Run it from the repository root until this is fixed.
 
 ## Files
 
@@ -43,4 +77,4 @@ On Windows the command may be `python` or `py` in place of `python3`.
 |---|---|
 | `hygiene_check.py` | The check: one script, no dependencies |
 | `PROMPT.md` | The block to paste into Claude Code to run the check |
-| `tests/` | Tests for finding the setup files, the thirteen checks and the printed result |
+| `tests/` | Tests for finding the setup files, the thirteen checks and the printed result. Run with `python3 -m unittest discover -s tests` |
