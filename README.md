@@ -4,32 +4,49 @@ Check your Claude Code setup in one command. You get a score and a short list of
 
 ## Run it
 
-1. Open a terminal.
-2. Go to the folder where you start Claude Code. The check looks at that folder, so this step matters.
-3. Paste one line.
+Two commands, one after the other. Copy each box on its own.
 
-**Mac or Linux**
+### Mac or Linux
+
+**1. Go to the folder where you start Claude Code.** The check looks at that folder, so this step matters. Change the path to yours.
 
 ```bash
 cd ~/path/to/your-project
+```
+
+**2. Run the check.**
+
+```bash
 curl -fsSL https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygiene_check.py | python3 -
 ```
 
-**Windows (PowerShell)**
+### Windows (PowerShell)
+
+The Windows commands have not been tried. If `python` is not found, use `py` in its place.
+
+**1. Go to the folder where you start Claude Code.**
 
 ```powershell
 cd C:\path\to\your-project
+```
+
+**2. Run the check.**
+
+```powershell
 curl.exe -fsSL https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygiene_check.py | python -
 ```
 
-The Windows line has not been tried. If `python` is not found, use `py` in its place.
-
 That is all. Nothing is installed and no file is kept except the report.
 
-**Rather read it first?** Download it, open it, then run it:
+### Rather read it first?
+
+Download the script, open it, then run it. Copy each box on its own.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygiene_check.py
+```
+
+```bash
 python3 hygiene_check.py
 ```
 
