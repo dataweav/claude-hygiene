@@ -636,5 +636,43 @@ class OrderTests(ChecksCase):
         self.assertNotIn("docker-internal", text)
 
 
+class RepositoryRootLocalSettingsTests(ChecksCase):
+    """A check from a subfolder of a repository still sees the local settings file at the repository root."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.work / "repo"
+        (self.repo / ".git").mkdir(parents=True)
+        self.sub = self.repo / "packages" / "api"
+        self.sub.mkdir(parents=True)
+        self.write(self.sub / "CLAUDE.md")
+
+    def root_local(self, data):
+        text = data if isinstance(data, str) else json.dumps(data)
+        return self.write(self.repo / ".claude" / "settings.local.json", text)
+
+    def test_7_fails_for_an_allow_rule_in_the_root_file(self):
+        self.root_local({"permissions": {"allow": ["Bash"]}})
+        self.assertEqual(self.check(7, self.sub)["outcome"], "failed")
+
+    def test_8_passes_when_the_root_file_turns_the_sandbox_on(self):
+        self.root_local({"sandbox": {"enabled": True}})
+        self.assertEqual(self.check(8, self.sub)["outcome"], "passed")
+
+    def test_5_passes_when_the_root_file_denies_env_files(self):
+        self.root_local({"permissions": {"deny": ["Read(./.env)"]}})
+        self.assertEqual(self.check(5, self.sub)["outcome"], "passed")
+
+    def test_6_still_ignores_a_bypass_default_in_the_root_file(self):
+        self.root_local({"permissions": {"defaultMode": "bypassPermissions"}})
+        self.assertEqual(self.check(6, self.sub)["outcome"], "passed")
+
+    def test_4_fails_for_a_broken_root_file(self):
+        path = self.root_local("{nope")
+        result = self.check(4, self.sub)
+        self.assertEqual(result["outcome"], "failed")
+        self.assertIn(str(path), self.said(result))
+
+
 if __name__ == "__main__":
     unittest.main()

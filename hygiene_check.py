@@ -432,6 +432,39 @@ def _mark_agents_reached_another_way(files, imports):
             entry["why"] = "the same file as %s" % twin["path"]
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
+def _owned_by_user(path):
+    """True when the path is owned by the user running the script (always true where that cannot be told)."""
+    try:
+        return os.stat(path).st_uid == os.getuid()
+    except (AttributeError, OSError):
+        return True
+
+
+def local_settings_files(home, folder):
+    """The project-local settings files Claude Code reads for a folder, in the order they take effect.
+
+    Started in a subfolder of a git repository, it reads this file at the repository root (v2.1.211 and
+    later) and still reads one an older version left in the subfolder. The root file takes precedence.
+    The file stays in the folder outside a repository, when the repository is the home folder, on Windows
+    and when the user does not own the repository root, its .git or its .claude.
+    """
+    folder = Path(folder)
+    files = [folder / ".claude" / "settings.local.json"]
+    root = repository_root(folder)
+    if (
+        root != folder
+        and not _is_windows()
+        and not _same_file(root, home)
+        and all(_owned_by_user(p) for p in (root, root / ".git", root / ".claude") if os.path.lexists(p))
+    ):
+        files.append(root / ".claude" / "settings.local.json")
+    return files
+
+
 def discover_project(home, folder):
     home, folder = Path(home), Path(folder)
     user_file = home / ".claude" / "CLAUDE.md"
@@ -515,7 +548,7 @@ def discover_project(home, folder):
         "imports": imports,
         "settings": [
             read_settings(folder / ".claude" / "settings.json"),
-            read_settings(folder / ".claude" / "settings.local.json"),
+            *(read_settings(path) for path in local_settings_files(home, folder)),
         ],
         "skills": read_skills(folder / ".claude" / "skills"),
         "memory": _memory(home, folder),

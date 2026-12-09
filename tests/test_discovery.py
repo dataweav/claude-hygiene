@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest import mock
 
 from support import SetupCase, hc
 
@@ -254,6 +255,88 @@ class SettingsSkillsMemoryTests(SetupCase):
         name = hc.memory_folder_name(main)
         path = self.write(self.home / ".claude" / "projects" / name / "memory" / "MEMORY.md")
         self.assertEqual(self.found(tree)["projects"][0]["memory"]["path"], str(path))
+
+
+class RepositoryRootSettingsTests(SetupCase):
+    """Started in a subfolder of a git repository, Claude Code reads the local settings file at the repository root."""
+
+    def repo(self):
+        repo = self.work / "repo"
+        (repo / ".git").mkdir(parents=True)
+        sub = repo / "packages" / "api"
+        sub.mkdir(parents=True)
+        return repo, sub
+
+    def paths(self, folder):
+        return [s["path"] for s in self.found(folder)["projects"][0]["settings"]]
+
+    def test_the_local_file_at_the_repository_root_is_read_from_a_subfolder(self):
+        repo, sub = self.repo()
+        root_file = self.write(repo / ".claude" / "settings.local.json", '{"a": 1}')
+        settings = self.found(sub)["projects"][0]["settings"]
+        self.assertEqual(settings[-1]["path"], str(root_file))
+        self.assertEqual(settings[-1]["data"], {"a": 1})
+
+    def test_the_file_an_older_version_left_in_the_subfolder_is_read_too_and_the_root_file_comes_last(self):
+        repo, sub = self.repo()
+        old = self.write(sub / ".claude" / "settings.local.json", '{"b": 2}')
+        root_file = self.write(repo / ".claude" / "settings.local.json", '{"a": 1}')
+        paths = self.paths(sub)
+        self.assertIn(str(old), paths)
+        self.assertEqual(paths[-1], str(root_file))
+
+    def test_the_shared_file_is_still_read_only_from_the_folder_given(self):
+        repo, sub = self.repo()
+        self.write(repo / ".claude" / "settings.json", '{"a": 1}')
+        self.assertNotIn(str(repo / ".claude" / "settings.json"), self.paths(sub))
+
+    def test_a_check_from_the_repository_root_lists_the_local_file_once(self):
+        repo, _ = self.repo()
+        self.write(repo / ".claude" / "settings.local.json", "{}")
+        self.assertEqual(self.paths(repo).count(str(repo / ".claude" / "settings.local.json")), 1)
+
+    def test_outside_a_repository_there_is_no_root_file(self):
+        sub = self.work / "plain" / "deep"
+        sub.mkdir(parents=True)
+        self.write(self.work / "plain" / ".claude" / "settings.local.json", "{}")
+        self.assertNotIn(str(self.work / "plain" / ".claude" / "settings.local.json"), self.paths(sub))
+
+    def test_a_repository_rooted_at_the_home_folder_keeps_the_file_in_the_folder(self):
+        (self.home / ".git").mkdir()
+        sub = self.home / "notes"
+        sub.mkdir()
+        self.write(self.home / ".claude" / "settings.local.json", "{}")
+        self.assertNotIn(str(self.home / ".claude" / "settings.local.json"), self.paths(sub))
+
+    def test_on_windows_the_file_stays_in_the_folder(self):
+        repo, sub = self.repo()
+        self.write(repo / ".claude" / "settings.local.json", "{}")
+        with mock.patch.object(hc, "_is_windows", return_value=True):
+            self.assertNotIn(str(repo / ".claude" / "settings.local.json"), self.paths(sub))
+
+    def test_a_repository_the_user_does_not_own_keeps_the_file_in_the_folder(self):
+        repo, sub = self.repo()
+        self.write(repo / ".claude" / "settings.local.json", "{}")
+        with mock.patch.object(hc, "_owned_by_user", return_value=False):
+            self.assertNotIn(str(repo / ".claude" / "settings.local.json"), self.paths(sub))
+
+    def test_one_entry_the_user_does_not_own_is_enough_to_keep_the_file_in_the_folder(self):
+        for part in ("", ".git", ".claude"):
+            with self.subTest(foreign=part or "repository root"):
+                self.setUp()
+                repo, sub = self.repo()
+                self.write(repo / ".claude" / "settings.local.json", "{}")
+                foreign = str(repo / part) if part else str(repo)
+                with mock.patch.object(hc, "_owned_by_user", side_effect=lambda p: str(p) != foreign):
+                    self.assertNotIn(str(repo / ".claude" / "settings.local.json"), self.paths(sub))
+
+    def test_a_worktree_uses_the_file_at_the_main_checkout(self):
+        main = self.work / "main"
+        tree = self.work / "tree"
+        (main / ".git" / "worktrees" / "tree").mkdir(parents=True)
+        self.write(tree / ".git", "gitdir: %s/.git/worktrees/tree\n" % main)
+        root_file = self.write(main / ".claude" / "settings.local.json", "{}")
+        self.assertEqual(self.paths(tree)[-1], str(root_file))
 
 
 if __name__ == "__main__":
