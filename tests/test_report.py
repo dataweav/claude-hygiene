@@ -198,6 +198,7 @@ class RunTests(SetupCase):
         self.long_setup()
         _, text, _ = self.run_check(str(self.project))
         data = json.loads(self.run_check("--json", str(self.project))[1])
+        text = text.split("Evidence behind each check")[0]  # the evidence part names every check
         score = re.search(r"Score: (\d+) of (\d+)", text)
         self.assertEqual((data["score"]["passed"], data["score"]["counted"]), (int(score.group(1)), int(score.group(2))))
         self.assertEqual([check["number"] for check in data["checks"]], list(range(1, 14)))

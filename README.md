@@ -63,6 +63,8 @@ python3 hygiene_check.py
 - **On screen:** `Score: 6 of 8 checks passed`, then what to improve, most important first. Each item says what was found, what to change and the Anthropic page behind it.
 - **A PDF of the same result:** `claude-setup-report.pdf` in your home folder. A new run replaces it. Save it elsewhere with `--pdf ~/Desktop/setup.pdf`. The name must end in `.pdf`.
 - **The same score every time** for the same setup. Code computes it. Nothing is judged by an AI.
+- **At the end, the evidence behind each check:** what Anthropic's pages say, benchmark numbers from studies where there are any, what practitioners recommend, and what is not shown. Every item is labelled `stated`, `measured` or `opinion`, with its source and the date it was read. For the 200-line limit, for example, it says that no study tests 200 against any other length. This part is the same on every run and is also in the PDF.
+- **Our own experiments: none yet.** The checks follow other people's evidence. The running list is [`EVIDENCE.md`](EVIDENCE.md). Later it will be tied to your own results.
 - **Checks with nothing to look at are not counted**, for example the skills check when you have no skills. The output says which and why.
 
 ## What it does not do
@@ -94,4 +96,5 @@ If you want Claude to add advice under each failed check, paste the block from `
 |---|---|
 | `hygiene_check.py` | The check: one script, no dependencies |
 | `PROMPT.md` | The block to paste into Claude Code to run the check |
+| `EVIDENCE.md` | The running list of evidence behind each check: sources, benchmark numbers, what is not shown. Made by `python3 hygiene_check.py --evidence > EVIDENCE.md` from the script; a test fails if the two differ |
 | `tests/` | Tests for finding the setup files, the thirteen checks and the printed result. Run with `python3 -m unittest discover -s tests` |

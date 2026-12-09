@@ -9,7 +9,7 @@ curl -fsSL https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygien
 
 Then do these four things.
 
-1. Show me the output exactly as the command printed it, in a code block. Do not shorten, reorder or reword any of it.
+1. Show me the output exactly as the command printed it, in a code block. Do not shorten, reorder or reword any of it. The output ends with the evidence behind each check. Keep that part in.
 2. Below it, for each failed check, add two or three sentences on how I would make that change in my setup. You may open the instruction, skill and memory files the output names so the advice fits them. Do not open any settings file. The output already says what to change there.
 3. Leave the score and the results alone. Do not restate, round or recompute the score, and do not call a check passed or failed unless the output does. The script decides both.
 4. Do not change, create or delete any file. I will make the changes myself. The script saves one file on its own, a PDF of the same result, and its last line says where.
