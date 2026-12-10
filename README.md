@@ -66,6 +66,7 @@ python3 hygiene_check.py
 - **At the end, the evidence behind each check:** what Anthropic's pages say, benchmark numbers from studies where there are any, what practitioners recommend, and what is not shown. Every item is labelled `stated`, `measured` or `opinion`, with its source and the date it was read. For the 200-line limit, for example, it says that no study tests 200 against any other length. This part is the same on every run and is also in the PDF.
 - **Our own experiments: none yet.** The checks follow other people's evidence. The running list is [`EVIDENCE.md`](EVIDENCE.md). Later it will be tied to your own results.
 - **Checks with nothing to look at are not counted**, for example the skills check when you have no skills. The output says which and why.
+- **Your setup, by level, and the next level:** after the checks, a count of what you have at each level (instructions, skills, agents) and which level you are on, then five of Anthropic's own tools for the next step, each with its page. It is a count, not a judgment, and it adds nothing to the score.
 
 ## What it does not do
 
@@ -83,6 +84,7 @@ If you want Claude to add advice under each failed check, paste the block from `
 - **Checks 9 and 10 read free text and can be wrong.** Each finding quotes the line it judged.
 - **Check 10** judges a path written in backticks only when the path points into a folder that exists. Other paths are usually examples or files that a run creates.
 - **Not read:** rules files under `.claude/rules/`, skills that come from plugins, and settings that an organization manages.
+- **The level map** reads agent files in `.claude/agents/` for their names only, and hooks and plugins in settings for a count only, never a name or a value. It does not read scheduled work, agents or skills that come from plugins, MCP servers or slash commands.
 - **`AGENTS.md`:** if Claude Code is set to load it alongside `CLAUDE.md`, check 2 wrongly reports it as not loaded.
 - **Windows memory file:** the memory file is found by the folder name Claude Code uses on macOS. On Windows check 12 may report that no memory file was found.
 - **Check 4** finds a settings file that is not valid JSON. It cannot see a file that Claude Code rejects for another reason, such as a value of the wrong type. Checks 5 to 8 read such a file as if it were in effect.
