@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a Claude Code setup and print a score with what to improve.
 
-It reads instruction files, skills, settings and the memory file for the
+It reads instruction files, skills, agent files, settings and the memory file for the
 folders it is given. It changes no setup file and sends nothing.
 
     python3 hygiene_check.py            # checks the current folder
@@ -322,6 +322,61 @@ def read_skills(base):
                 }
             )
     return skills
+
+
+def frontmatter_name(text):
+    """The name from a frontmatter block, or None when there is none."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() in ("---", "..."):
+            return None
+        match = re.match(r"name\s*:(.*)$", line)
+        if match:
+            return match.group(1).strip().strip("\"'").strip() or None
+    return None
+
+
+def read_agents(base):
+    """The agent files directly in a folder: a name and a path for each, nothing else."""
+    base = Path(base)
+    if not _is_dir(base):
+        return []
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return []
+    agents = []
+    for name in names:
+        path = base / name
+        if name.endswith(".md") and _is_file(path):
+            agents.append({"name": frontmatter_name(read_text(path)) or name[: -len(".md")], "path": str(path)})
+    return agents
+
+
+def _hook_events(settings):
+    """The events under the hooks key that hold at least one entry. Used for a count only."""
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    if not isinstance(hooks, dict):
+        return set()
+    return {event for event, entries in hooks.items() if isinstance(entries, list) and entries}
+
+
+def count_hooks(settings):
+    return len(_hook_events(settings))
+
+
+def _enabled_plugins(settings):
+    """The entries under enabledPlugins that are true. Used for a count only."""
+    plugins = settings.get("enabledPlugins") if isinstance(settings, dict) else None
+    if not isinstance(plugins, dict):
+        return set()
+    return {name for name, on in plugins.items() if on is True}
+
+
+def count_plugins(settings):
+    return len(_enabled_plugins(settings))
 
 
 def repository_root(folder):
@@ -1571,7 +1626,151 @@ def _with_outcome(results, outcome):
     return [r for r in results if r["outcome"] == outcome]
 
 
-def render_text(folders, results):
+# ---------------------------------------------------------------------------
+# The map by level and the next level. A count only: none of it is scored.
+# ---------------------------------------------------------------------------
+
+MAP_HEADING = "Your setup, by level"
+MAP_NOTE = "A count, not a judgment: it says what is there, not whether it is good. It adds nothing to the score."
+MAP_SCHEDULED = "4. Scheduled work: not read. This check cannot see it in your files."
+MAP_NOT_READ = "Not read: skills and agents that come from plugins, MCP servers, slash commands."
+MAP_NAME_LIMIT = 20
+
+NEXT_HEADING = "Next level"
+NEXT_NOTE = "This check builds none of this and reads no chat history. These are Anthropic's own tools."
+NEXT_READ_ON = "read 2026-12-10"
+NEXT_STEPS = (
+    (
+        "See what you repeat: /insights. It runs in your Claude session and uses your plan.",
+        "Anthropic, Commands, https://code.claude.com/docs/en/commands, " + NEXT_READ_ON,
+    ),
+    (
+        "Turn a repeated task into a skill: ask Claude to build one with you (skill-creator).",
+        "Anthropic, skill-creator, https://github.com/anthropics/skills/tree/main/skills/skill-creator, " + NEXT_READ_ON,
+    ),
+    (
+        "Give one role its own agent: ask Claude to write a subagent file.",
+        "Anthropic, Create custom subagents, https://code.claude.com/docs/en/sub-agents, " + NEXT_READ_ON,
+    ),
+    (
+        "Run it on a schedule: /schedule.",
+        "Anthropic, Automate work with scheduled tasks, https://code.claude.com/docs/en/routines, " + NEXT_READ_ON,
+    ),
+    (
+        "Share a setup with a team: turn it into a plugin.",
+        "Anthropic, Create a Claude Code plugin, https://code.claude.com/docs/en/plugins/create, " + NEXT_READ_ON,
+    ),
+)
+
+
+def structure_map(home, setup):
+    """What the setup holds at each level, as counts and names. Settings give numbers only."""
+    home = Path(home)
+    instructions = [f for f in setup["user"]["instructions"] if f["status"] == "launch"]
+    imports = list(setup["user"]["imports"])
+    skills = list(setup["user"]["skills"])
+    agents = read_agents(home / ".claude" / "agents")
+    for project in setup["projects"]:
+        instructions += [f for f in project["instructions"] if f["status"] == "launch"]
+        imports += project["imports"]
+        skills += project["skills"]
+        agents += read_agents(Path(project["folder"]) / ".claude" / "agents")
+    instructions += [entry for entry in imports if entry["exists"] and entry["launch"]]
+
+    events, plugins, unread = set(), set(), 0
+    for entry in _settings_files(setup):
+        if entry["error"]:
+            unread += 1
+        elif entry["data"] is not None:
+            events |= _hook_events(entry["data"])
+            plugins |= _enabled_plugins(entry["data"])
+    return {
+        "instructions": len(_unique(instructions)),
+        "skills": sorted({s["name"] for s in _unique(skills)}),
+        "agents": sorted({a["name"] for a in _unique(agents)}),
+        "hooks": len(events),
+        "plugins": len(plugins),
+        "settings_not_read": unread,
+    }
+
+
+def _name_list(names):
+    if not names:
+        return "0"
+    shown = ", ".join(names[:MAP_NAME_LIMIT])
+    if len(names) > MAP_NAME_LIMIT:
+        shown += ", and %d more" % (len(names) - MAP_NAME_LIMIT)
+    return "%d - %s" % (len(names), shown)
+
+
+def _level_line(structure):
+    if structure["agents"]:
+        return "You are on level 3: agents."
+    if structure["skills"]:
+        return "You are on level 2: skills, and no agents yet."
+    if structure["instructions"]:
+        return "You are on level 1: instructions, and no skills or agents yet."
+    return "You are not on a level yet: no instructions, skills or agents were found."
+
+
+def _settings_line(structure):
+    plugins = structure["plugins"]
+    line = "Also: hooks are set for %d event(s). %s." % (
+        structure["hooks"],
+        "1 plugin is turned on" if plugins == 1 else "%d plugins are turned on" % plugins,
+    )
+    unread = structure["settings_not_read"]
+    if unread:
+        line += " Hooks and plugins in %d settings file(s) that could not be read: not read." % unread
+    return line
+
+
+def _map_rows(structure):
+    """The two sections as (kind, text) rows, shared by the text report and the PDF."""
+    rows = [
+        ("heading", MAP_HEADING),
+        ("note", MAP_NOTE),
+        (
+            "level",
+            "1. Instructions (what Claude reads at the start of each session): %d file(s) load"
+            % structure["instructions"],
+        ),
+        ("level", "2. Skills (saved how-tos that Claude loads when a task needs one): " + _name_list(structure["skills"])),
+        ("level", "3. Agents (a helper with its own instructions and tools): " + _name_list(structure["agents"])),
+        ("level", MAP_SCHEDULED),
+        ("level", _settings_line(structure)),
+        ("level", MAP_NOT_READ),
+        ("note", _level_line(structure)),
+        ("heading", NEXT_HEADING),
+        ("note", NEXT_NOTE),
+    ]
+    for step, source in NEXT_STEPS:
+        rows += [("step", step), ("source", "Source: " + source)]
+    return rows
+
+
+def _map_text_lines(structure):
+    lines = []
+    for kind, text in _map_rows(structure):
+        if kind == "heading":
+            lines += ["", text]
+        elif kind == "note":
+            lines.append(text)
+        elif kind == "level":
+            lines.append("  " + text)
+        elif kind == "step":
+            lines.append("  - " + text)
+        else:
+            lines.append("      " + text)
+    return lines
+
+
+def _map_pdf_blocks(structure, bullet):
+    styles = {"heading": "heading", "note": "line", "level": "item", "step": "item", "source": "source"}
+    return [(styles[kind], text, bullet if kind == "step" else None) for kind, text in _map_rows(structure)]
+
+
+def render_text(folders, results, structure=None):
     failed, skipped, passed = (_with_outcome(results, name) for name in ("failed", "not_counted", "passed"))
     total = score(results)
 
@@ -1601,6 +1800,8 @@ def render_text(folders, results):
         lines += ["  Check %d. %s: %s" % (r["number"], r["title"], r["reason"]) for r in skipped]
     if passed:
         lines += ["", "Passed: " + ", ".join("%d (%s)" % (r["number"], r["short"]) for r in passed)]
+    if structure is not None:
+        lines += _map_text_lines(structure)
     lines += _evidence_text_lines()
     return "\n".join(_visible(line) for line in lines) + "\n"
 
@@ -1677,7 +1878,7 @@ def _wrap(text, width, size, bold):
     return lines
 
 
-def _pdf_blocks(folders, results, today):
+def _pdf_blocks(folders, results, today, structure=None):
     """The report as (style, text, mark) rows. A mark is drawn in the margin beside the first line."""
     failed, skipped = _with_outcome(results, "failed"), _with_outcome(results, "not_counted")
     bullet = ("\u2022", BLACK, False)
@@ -1708,6 +1909,8 @@ def _pdf_blocks(folders, results, today):
     if skipped:
         blocks.append(("heading", "Not counted", None))
         blocks += [("line", "Check %d. %s: %s" % (r["number"], r["title"], r["reason"]), None) for r in skipped]
+    if structure is not None:
+        blocks += _map_pdf_blocks(structure, bullet)
     return blocks + _evidence_pdf_blocks(bullet)
 
 
@@ -1747,9 +1950,9 @@ def _pdf_pages(blocks):
     return [b"".join(page) for page in pages]
 
 
-def render_pdf(folders, results, today):
+def render_pdf(folders, results, today, structure=None):
     """The result as the bytes of a PDF file. The same input gives the same bytes."""
-    streams = _pdf_pages(_pdf_blocks(folders, results, today))
+    streams = _pdf_pages(_pdf_blocks(folders, results, today, structure))
     first_page = 5
     info = first_page + 2 * len(streams)
     kids = " ".join("%d 0 R" % (first_page + 2 * index) for index in range(len(streams)))
@@ -1824,17 +2027,19 @@ def main(argv=None, home=None, out=None, err=None, today=None):
         print("The report cannot be saved through a link: %s" % report, file=err)
         return 2
 
-    results = run_checks(discover(home, folders))
+    setup = discover(home, folders)
+    results = run_checks(setup)
     names = [str(folder) for folder in folders]
     if args.json:
         out.write(render_json(names, results))
         return 0
+    structure = structure_map(home, setup)
     try:
-        report.write_bytes(render_pdf(names, results, today or datetime.date.today().isoformat()))
+        report.write_bytes(render_pdf(names, results, today or datetime.date.today().isoformat(), structure))
         saved = "PDF report saved: %s" % report
     except OSError as error:
         saved = "The PDF report could not be saved to %s (%s)" % (report, type(error).__name__)
-    out.write(render_text(names, results) + "\n" + _visible(saved) + "\n")
+    out.write(render_text(names, results, structure) + "\n" + _visible(saved) + "\n")
     return 0
 
 
