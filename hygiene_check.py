@@ -1810,6 +1810,17 @@ def render_json(folders, results):
     return json.dumps({"folders": list(folders), "score": score(results), "checks": results}, indent=2) + "\n"
 
 
+def render_data():
+    """The fixed text of the 13 checks, one line each: number, title, short name, source, tab separated.
+
+    The bash edition embeds this block, and a test fails when the two differ, so the wording lives here only.
+    """
+    rows = []
+    for number, (title, short, source, _check) in enumerate(CHECKS, 1):
+        rows.append("%d\t%s\t%s\t%s" % (number, title, short, source))
+    return "\n".join(rows) + "\n"
+
+
 # ---------------------------------------------------------------------------
 # The PDF report
 # ---------------------------------------------------------------------------
@@ -2020,6 +2031,11 @@ def main(argv=None, home=None, out=None, err=None, today=None):
     parser.add_argument(
         "--advice", metavar="FILE", help="a text file of advice written by Claude; it is added to the PDF under its own heading"
     )
+    parser.add_argument(
+        "--data",
+        action="store_true",
+        help="print the fixed text of the 13 checks (title, short name, source), tab separated, and stop; the bash edition embeds it",
+    )
     parser.add_argument("--json", action="store_true", help="print the result as JSON (for tests; the shape may change)")
     parser.add_argument(
         "--evidence", action="store_true", help="print the evidence behind each check as markdown (the file EVIDENCE.md) and stop"
@@ -2028,6 +2044,9 @@ def main(argv=None, home=None, out=None, err=None, today=None):
 
     if args.evidence:
         out.write(render_evidence_markdown())
+        return 0
+    if args.data:
+        out.write(render_data())
         return 0
 
     folders = []

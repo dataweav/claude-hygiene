@@ -97,6 +97,8 @@ If you want Claude to add advice under each failed check, paste the block from `
 | File | What it is |
 |---|---|
 | `hygiene_check.py` | The check: one script, no dependencies |
+| `hygiene.sh` | Preview bash edition for machines with no Python: the same 13 outcomes and score, no PDF and no "found"/"change" wording yet. Its check text is embedded from `python3 hygiene_check.py --data`; a test fails if they differ |
+| `tests/golden/` | 20 fixture setups and the recorded JSON of `hygiene_check.py` for each; both editions are held to it |
 | `PROMPT.md` | The block to paste into Claude Code to run the check |
 | `EVIDENCE.md` | The running list of evidence behind each check: sources, benchmark numbers, what is not shown. Made by `python3 hygiene_check.py --evidence > EVIDENCE.md` from the script; a test fails if the two differ |
 | `tests/` | Tests for finding the setup files, the thirteen checks and the printed result. Run with `python3 -m unittest discover -s tests` |

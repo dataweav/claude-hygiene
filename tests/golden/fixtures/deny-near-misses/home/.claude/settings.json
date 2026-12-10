@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.envrc)",
+      "Read(./.env.example)",
+      "Read(.env.*)",
+      "Bash(cat .env)",
+      5,
+      "Read(./.env) "
+    ],
+    "allow": [
+      "Bash(**)"
+    ]
+  },
+  "sandbox": {
+    "enabled": "true"
+  }
+}
