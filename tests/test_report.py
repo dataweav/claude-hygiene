@@ -254,6 +254,32 @@ class RunTests(SetupCase):
         self.assertIn(str(target), text)
         self.assertFalse((self.home / "claude-setup-report.pdf").exists())
 
+    def test_advice_is_added_to_the_pdf_under_its_own_heading(self):
+        advice = self.write(self.root / "advice.txt", "Add a CLAUDE.md with /init.\n\nThen cut long files.\n")
+        code, text, _ = self.run_check("--advice", str(advice), str(self.project))
+        self.assertEqual(code, 0)
+        shown = pdf_text((self.home / "claude-setup-report.pdf").read_bytes())
+        self.assertIn("Claude's advice", shown)
+        self.assertIn("Add a CLAUDE.md with /init.", shown)
+        self.assertIn("not Claude's", shown)
+        self.assertNotIn("Add a CLAUDE.md with /init.", text)
+
+    def test_a_run_without_advice_has_no_advice_heading(self):
+        self.run_check(str(self.project))
+        shown = pdf_text((self.home / "claude-setup-report.pdf").read_bytes())
+        self.assertNotIn("Claude's advice", shown)
+
+    def test_an_advice_file_that_is_missing_too_big_or_a_link_is_refused(self):
+        big = self.write(self.root / "big.txt", "x" * (hc.ADVICE_MAX_BYTES + 1))
+        link = self.root / "link.txt"
+        link.symlink_to(self.write(self.root / "real.txt", "ok"))
+        for target in (self.root / "none.txt", big, link):
+            with self.subTest(target=target.name):
+                code, _, err = self.run_check("--advice", str(target), str(self.project))
+                self.assertEqual(code, 2)
+                self.assertIn("advice file", err)
+        self.assertFalse((self.home / "claude-setup-report.pdf").exists())
+
     def test_the_pdf_never_replaces_a_file_that_is_not_a_pdf(self):
         claude_md = self.write(self.project / "CLAUDE.md", "Keep me.\n")
         code, text, err = self.run_check("--pdf", str(claude_md), str(self.project))

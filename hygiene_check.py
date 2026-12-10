@@ -1878,7 +1878,22 @@ def _wrap(text, width, size, bold):
     return lines
 
 
-def _pdf_blocks(folders, results, today, structure=None):
+ADVICE_HEADING = "Claude's advice"
+ADVICE_NOTE = "Written by Claude from your files and passed in with --advice. The score and the results are this script's, not Claude's."
+ADVICE_MAX_BYTES = 20000
+
+
+def _advice_pdf_blocks(advice):
+    """Claude's advice as rows, labelled so it is never taken for the script's own text."""
+    blocks = [("heading", ADVICE_HEADING, None), ("source", ADVICE_NOTE, None)]
+    for paragraph in re.split(r"\n\s*\n", advice.strip()):
+        text = " ".join(paragraph.split())
+        if text:
+            blocks.append(("line", text, None))
+    return blocks
+
+
+def _pdf_blocks(folders, results, today, structure=None, advice=None):
     """The report as (style, text, mark) rows. A mark is drawn in the margin beside the first line."""
     failed, skipped = _with_outcome(results, "failed"), _with_outcome(results, "not_counted")
     bullet = ("\u2022", BLACK, False)
@@ -1906,6 +1921,8 @@ def _pdf_blocks(folders, results, today, structure=None):
     elif score(results)["counted"]:
         blocks.append(("line", NOTHING_TO_IMPROVE, None))
 
+    if advice:
+        blocks += _advice_pdf_blocks(advice)
     if skipped:
         blocks.append(("heading", "Not counted", None))
         blocks += [("line", "Check %d. %s: %s" % (r["number"], r["title"], r["reason"]), None) for r in skipped]
@@ -1950,9 +1967,9 @@ def _pdf_pages(blocks):
     return [b"".join(page) for page in pages]
 
 
-def render_pdf(folders, results, today, structure=None):
+def render_pdf(folders, results, today, structure=None, advice=None):
     """The result as the bytes of a PDF file. The same input gives the same bytes."""
-    streams = _pdf_pages(_pdf_blocks(folders, results, today, structure))
+    streams = _pdf_pages(_pdf_blocks(folders, results, today, structure, advice))
     first_page = 5
     info = first_page + 2 * len(streams)
     kids = " ".join("%d 0 R" % (first_page + 2 * index) for index in range(len(streams)))
@@ -2000,6 +2017,9 @@ def main(argv=None, home=None, out=None, err=None, today=None):
     )
     parser.add_argument("folders", nargs="*", help="project folders to check (default: the current folder)")
     parser.add_argument("--pdf", metavar="FILE", help="where to save the PDF report (default: %s in your home folder)" % REPORT_NAME)
+    parser.add_argument(
+        "--advice", metavar="FILE", help="a text file of advice written by Claude; it is added to the PDF under its own heading"
+    )
     parser.add_argument("--json", action="store_true", help="print the result as JSON (for tests; the shape may change)")
     parser.add_argument(
         "--evidence", action="store_true", help="print the evidence behind each check as markdown (the file EVIDENCE.md) and stop"
@@ -2027,6 +2047,17 @@ def main(argv=None, home=None, out=None, err=None, today=None):
         print("The report cannot be saved through a link: %s" % report, file=err)
         return 2
 
+    advice = None
+    if args.advice:
+        advice_file = Path(args.advice).expanduser()
+        try:
+            if os.path.islink(advice_file) or advice_file.stat().st_size > ADVICE_MAX_BYTES:
+                raise ValueError
+            advice = advice_file.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            print("The advice file must be a plain text file under %d bytes: %s" % (ADVICE_MAX_BYTES, advice_file), file=err)
+            return 2
+
     setup = discover(home, folders)
     results = run_checks(setup)
     names = [str(folder) for folder in folders]
@@ -2035,7 +2066,7 @@ def main(argv=None, home=None, out=None, err=None, today=None):
         return 0
     structure = structure_map(home, setup)
     try:
-        report.write_bytes(render_pdf(names, results, today or datetime.date.today().isoformat(), structure))
+        report.write_bytes(render_pdf(names, results, today or datetime.date.today().isoformat(), structure, advice))
         saved = "PDF report saved: %s" % report
     except OSError as error:
         saved = "The PDF report could not be saved to %s (%s)" % (report, type(error).__name__)
