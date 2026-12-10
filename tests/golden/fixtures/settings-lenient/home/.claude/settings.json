@@ -1,0 +1,1 @@
+﻿{"permissions": {"deny": ["Read(.env)"], "defaultMode": "bypassPermissions", "defaultMode": "default"}, "cost": NaN, "limit": Infinity, "sandbox": {"enabled": false, "enabled": true}}

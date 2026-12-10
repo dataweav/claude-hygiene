@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true
+  },
+  "note": "caf\u00e9"
+}

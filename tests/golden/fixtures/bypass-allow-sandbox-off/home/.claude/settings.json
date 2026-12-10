@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions",
+    "allow": [
+      "PowerShell",
+      "Bash(git *)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true
+  }
+}

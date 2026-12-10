@@ -1,0 +1,168 @@
+{
+  "folders": [
+    "@STAGE@/bypass-allow-sandbox-off/work/proj"
+  ],
+  "score": {
+    "passed": 6,
+    "counted": 9
+  },
+  "checks": [
+    {
+      "number": 1,
+      "title": "Each project folder checked has an instructions file where Claude Code loads it",
+      "short": "an instructions file loads",
+      "outcome": "passed",
+      "found": [
+        "@STAGE@/bypass-allow-sandbox-off/work/proj: @STAGE@/bypass-allow-sandbox-off/work/proj/CLAUDE.md loads when Claude Code starts"
+      ],
+      "change": [],
+      "reason": "",
+      "source": "Anthropic, How Claude remembers your project, https://code.claude.com/docs/en/memory, read 2026-12-08"
+    },
+    {
+      "number": 2,
+      "title": "No instructions file sits in a folder, or under a name, that Claude Code does not load",
+      "short": "no stray instructions file",
+      "outcome": "passed",
+      "found": [
+        "every instructions file found is one Claude Code loads"
+      ],
+      "change": [],
+      "reason": "",
+      "source": "Anthropic, How Claude remembers your project, https://code.claude.com/docs/en/memory, read 2026-12-08"
+    },
+    {
+      "number": 3,
+      "title": "Each instructions file is under 200 lines",
+      "short": "instructions files are short",
+      "outcome": "passed",
+      "found": [
+        "1 instructions file(s), the longest has 1 lines"
+      ],
+      "change": [],
+      "reason": "",
+      "source": "Anthropic, How Claude remembers your project, https://code.claude.com/docs/en/memory, read 2026-12-08"
+    },
+    {
+      "number": 4,
+      "title": "Every settings file is valid JSON, so Claude Code does not skip it",
+      "short": "settings files are valid",
+      "outcome": "passed",
+      "found": [
+        "@STAGE@/bypass-allow-sandbox-off/home/.claude/settings.json is valid JSON",
+        "@STAGE@/bypass-allow-sandbox-off/work/proj/.claude/settings.json is valid JSON",
+        "@STAGE@/bypass-allow-sandbox-off/work/proj/.claude/settings.local.json is valid JSON"
+      ],
+      "change": [],
+      "reason": "",
+      "source": "Anthropic, Settings files and precedence, https://code.claude.com/docs/en/settings, read 2026-12-08"
+    },
+    {
+      "number": 5,
+      "title": "Settings deny reading secrets files such as .env",
+      "short": "secrets files are denied",
+      "outcome": "passed",
+      "found": [
+        "a deny rule for .env files is in @STAGE@/bypass-allow-sandbox-off/work/proj/.claude/settings.json"
+      ],
+      "change": [],
+      "reason": "",
+      "source": "Anthropic, Best practices for Claude Code, https://code.claude.com/docs/en/best-practices, read 2026-12-08"
+    },
+    {
+      "number": 6,
+      "title": "Permission bypass is not the default mode",
+      "short": "bypass is not the default",
+      "outcome": "failed",
+      "found": [
+        "@STAGE@/bypass-allow-sandbox-off/home/.claude/settings.json makes permission bypass the default mode"
+      ],
+      "change": [
+        "Remove permissions.defaultMode from @STAGE@/bypass-allow-sandbox-off/home/.claude/settings.json, or set it to another mode. Bypass is meant for a container or virtual machine you can throw away."
+      ],
+      "reason": "",
+      "source": "Anthropic, Permission modes, https://code.claude.com/docs/en/permission-modes, read 2026-12-08"
+    },
+    {
+      "number": 7,
+      "title": "No allow rule approves every shell command",
+      "short": "no allow rule for every command",
+      "outcome": "failed",
+      "found": [
+        "an allow rule in @STAGE@/bypass-allow-sandbox-off/home/.claude/settings.json approves every shell command",
+        "an allow rule in @STAGE@/bypass-allow-sandbox-off/work/proj/.claude/settings.json approves every shell command"
+      ],
+      "change": [
+        "Remove the allow rule that is only the tool name, Bash or PowerShell, alone or with (*) after it. Allow the commands you run often by name instead, such as Bash(npm test). A rule for the tool name alone lets Claude run any command without asking."
+      ],
+      "reason": "",
+      "source": "Anthropic, Configure permissions, https://code.claude.com/docs/en/permissions, read 2026-12-08"
+    },
+    {
+      "number": 8,
+      "title": "The sandbox is on for shell commands",
+      "short": "the sandbox is on",
+      "outcome": "failed",
+      "found": [
+        "the sandbox is turned off for @STAGE@/bypass-allow-sandbox-off/work/proj in @STAGE@/bypass-allow-sandbox-off/work/proj/.claude/settings.local.json"
+      ],
+      "change": [
+        "Set sandbox.enabled to true in @STAGE@/bypass-allow-sandbox-off/home/.claude/settings.json, and remove any project setting that turns it off. Running /sandbox in a session turns it on for that one project. The sandbox is off until you turn it on, and without it a shell command can still read a file that a deny rule covers."
+      ],
+      "reason": "",
+      "source": "Anthropic, Configure the sandboxed Bash tool, https://code.claude.com/docs/en/sandboxing, read 2026-12-08"
+    },
+    {
+      "number": 9,
+      "title": "The instructions file names how to check the work: a test, lint or build command",
+      "short": "names how to check the work",
+      "outcome": "not_counted",
+      "found": [],
+      "change": [],
+      "reason": "no folder checked shows a sign of code, such as a package or build file",
+      "source": "Anthropic, Best practices for Claude Code, https://code.claude.com/docs/en/best-practices, read 2026-12-08"
+    },
+    {
+      "number": 10,
+      "title": "The instructions file refers to no file that is missing",
+      "short": "no missing file references",
+      "outcome": "passed",
+      "found": [
+        "the instructions files name no files"
+      ],
+      "change": [],
+      "reason": "",
+      "source": "Anthropic, How Claude remembers your project, https://code.claude.com/docs/en/memory, read 2026-12-08"
+    },
+    {
+      "number": 11,
+      "title": "Imports do not pull large documents into every session",
+      "short": "imports are small",
+      "outcome": "not_counted",
+      "found": [],
+      "change": [],
+      "reason": "no instructions file that loads at launch imports another file",
+      "source": "Anthropic, How Claude remembers your project, https://code.claude.com/docs/en/memory, read 2026-12-08. The 200-line limit for an imported file is this check's own. Anthropic gives that number for instruction files."
+    },
+    {
+      "number": 12,
+      "title": "The memory file is within the size that loads: 200 lines or 25KB",
+      "short": "the memory file fits",
+      "outcome": "not_counted",
+      "found": [],
+      "change": [],
+      "reason": "no memory file was found for the folders checked",
+      "source": "Anthropic, How Claude remembers your project, https://code.claude.com/docs/en/memory, read 2026-12-08"
+    },
+    {
+      "number": 13,
+      "title": "Every skill has a description",
+      "short": "skills have descriptions",
+      "outcome": "not_counted",
+      "found": [],
+      "change": [],
+      "reason": "no skills were found in ~/.claude/skills or in a project's .claude/skills",
+      "source": "Anthropic, Extend Claude with skills, https://code.claude.com/docs/en/skills, read 2026-12-08"
+    }
+  ]
+}
