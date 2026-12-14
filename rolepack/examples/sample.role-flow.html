@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>support-lead: how it works</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f3f3f1; color: #1a1a1a;
+         font: 14px/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .page { max-width: 1240px; margin: 24px auto; background: #fff; padding: 48px 56px 56px; }
+  .crumb { font-size: 12px; color: #777; }
+  .crumb b { color: #1a1a1a; }
+  h1 { font-size: 30px; line-height: 1.2; font-weight: 600; margin: 14px 0 12px; max-width: 26em; }
+  .lead { color: #666; max-width: 46em; margin: 0 0 40px; }
+  section { border-top: 1px solid #1a1a1a; padding-top: 18px; margin-top: 36px; }
+  .head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+  .num { font-size: 11px; color: #999; width: 92px; }
+  h2 { font-size: 19px; font-weight: 600; margin: 0; }
+  .legend { font-size: 12px; color: #666; display: flex; gap: 14px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border: 1px solid #bbb; }
+  .k-you { background: #fbe58a; border-color: #e3c53a !important; }
+  .k-skill { background: #e6eefc; border-color: #7da2e8 !important; }
+  .k-out { background: #1a1a1a; border-color: #1a1a1a !important; }
+  .k-src { background: #f1f1ef; }
+  .scroll { overflow-x: auto; }
+  .flow { display: grid; grid-template-columns: 92px repeat(6, minmax(150px, 1fr)); min-width: 1040px; }
+  .lane { display: contents; }
+  .lane > * { padding: 14px 14px 14px 0; }
+  .lane.you > * { background: #fffbe6; }
+  .lane.auto > * { background: #fafafa; }
+  .lane > .name { padding-left: 12px; font-weight: 600; font-size: 13px; }
+  .lane > .name small { display: block; font-weight: 400; color: #888; font-size: 11px; }
+  .gap { grid-column: 1 / -1; height: 10px; }
+  .box { position: relative; height: 100%; min-height: 104px; border: 1.5px solid #bbb; border-radius: 6px;
+         padding: 10px 12px; background: #fff; }
+  .box .n { font-size: 11px; color: #888; }
+  .box .tag { position: absolute; top: 8px; right: 8px; font-size: 10px; font-weight: 600;
+              padding: 1px 6px; border-radius: 3px; }
+  .box h3 { font-size: 14px; margin: 6px 0 4px; }
+  .box p { margin: 0; font-size: 12px; color: #666; }
+  .box .skill { margin-top: 6px; font: 11px ui-monospace, Menlo, monospace; color: #3b63b5; }
+  .box.you { background: #fff6c9; border-color: #e3c53a; }
+  .box.you .tag { background: #f3d64a; }
+  .box.skill { background: #f3f7ff; border-color: #7da2e8; }
+  .box.skill .tag { background: #7da2e8; color: #fff; }
+  .box.out { background: #1a1a1a; border-color: #1a1a1a; color: #fff; }
+  .box.out p, .box.out .n { color: #c9c9c9; }
+  .box.out .tag { background: #555; color: #fff; }
+  .box.src { background: #f4f4f2; border-color: #e2e2df; min-height: 0; }
+  .arrow { position: absolute; right: -15px; top: 50%; transform: translateY(-50%);
+           font-size: 16px; color: #444; z-index: 1; }
+  .arrow.down { top: auto; bottom: -16px; transform: none; }
+  .arrow.up { top: -16px; transform: none; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-left: 106px; }
+  .card { border: 1px solid #e2e2df; border-radius: 6px; padding: 12px 14px; }
+  .note { margin: 0 0 0 106px; color: #444; }
+  .loop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: 106px; }
+  .loop span { border: 1.5px dashed #c9a400; border-radius: 6px; padding: 8px 14px; background: #fffbe6; }
+  .loop b { color: #c9a400; font-weight: 400; }
+  .foot { margin: 14px 0 0 106px; color: #666; font-size: 13px; }
+  .change { margin-top: 36px; padding: 12px 14px; background: #f4f4f2; border-radius: 6px;
+            font: 13px ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="crumb"><b>support-lead</b> &nbsp;·&nbsp; How it works &nbsp;·&nbsp; Version 0 (made-up example)</div>
+  <h1>Turn the past week of support tickets into a short summary of what broke and what to fix first.</h1>
+  <p class="lead">Support lead for a small software team. You do 2 of the 5 steps: you collect the tickets, and you read and share the summary. A skill does the other 3 steps.</p>
+
+  <section>
+    <div class="head">
+      <span class="num">01</span>
+      <h2>The flow</h2>
+      <div class="legend">
+        <span><i class="k-you"></i>You</span>
+        <span><i class="k-skill"></i>Skill</span>
+        <span><i class="k-out"></i>Output</span>
+        <span><i class="k-src"></i>Source</span>
+      </div>
+    </div>
+    <div class="scroll">
+    <div class="flow">
+
+      <div class="lane you">
+        <div class="name">You<small>2 steps</small></div>
+        <div>
+          <div class="box you"><span class="n">1</span><span class="tag">You</span>
+            <h3>Collect</h3><p>Export the past week of tickets from the help desk.</p>
+            <span class="arrow down">↘</span></div>
+        </div>
+        <div></div><div></div><div></div>
+        <div>
+          <div class="box you"><span class="n">5</span><span class="tag">You</span>
+            <h3>Share</h3><p>Read the summary and post it to the team.</p>
+            <span class="arrow">→</span></div>
+        </div>
+        <div>
+          <div class="box out"><span class="n">Output</span><span class="tag">Result</span>
+            <h3>A post to the team</h3><p>The one-page summary, read by you first.</p></div>
+        </div>
+      </div>
+
+      <div class="gap"></div>
+
+      <div class="lane auto">
+        <div class="name">Automated<small>3 steps</small></div>
+        <div></div>
+        <div>
+          <div class="box skill"><span class="n">2</span><span class="tag">Skill</span>
+            <h3>Group</h3><p>Group the tickets by the problem they report.</p>
+            <div class="skill">ticket-grouping</div>
+            <span class="arrow">→</span></div>
+        </div>
+        <div>
+          <div class="box skill"><span class="n">3</span><span class="tag">Skill</span>
+            <h3>Rank</h3><p>Rank the groups by how many people they hit and how bad they are.</p>
+            <div class="skill">ticket-grouping</div>
+            <span class="arrow">→</span></div>
+        </div>
+        <div>
+          <div class="box skill"><span class="n">4</span><span class="tag">Skill</span>
+            <h3>Summarize</h3><p>Write a one-page summary with the top three fixes.</p>
+            <div class="skill">weekly-summary</div>
+            <span class="arrow up">↗</span></div>
+        </div>
+        <div></div><div></div>
+      </div>
+
+      <div class="gap"></div>
+
+      <div class="lane">
+        <div class="name">What it reads<small>Read only</small></div>
+        <div>
+          <div class="box src"><h3>The help desk</h3><p>Used in step 1. You export the tickets from it.</p></div>
+        </div>
+        <div></div><div></div><div></div><div></div><div></div>
+      </div>
+
+    </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="num">02</span><h2>What it never does</h2></div>
+    <div class="cards">
+      <div class="card">Never reply to a customer.</div>
+      <div class="card">Never change, close or reassign a ticket.</div>
+      <div class="card">Never copy a customer's name, email or account details into a summary.</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><span class="num">03</span><h2>What it needs</h2></div>
+    <p class="note">Nothing to connect in version 0. The agent reads only what you give it in the chat.</p>
+  </section>
+
+  <section>
+    <div class="head"><span class="num">04</span><h2>After version 0</h2></div>
+    <div class="loop">
+      <span>Version 0</span><b>→</b>
+      <span>Use it on real work</span><b>→</b>
+      <span>Note what was wrong</span><b>→</b>
+      <span>Next version</span>
+    </div>
+    <p class="foot">This is a first draft. Your notes are the input for the next version.</p>
+  </section>
+
+  <div class="change">To change the flow, tell Claude the step number and what to change.</div>
+
+</div>
+</body>
+</html>

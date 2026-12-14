@@ -139,7 +139,7 @@ Copy the block from [`PROMPT.md`](PROMPT.md) into Claude Code, in the project fo
 These prompts are separate from the check and are judged by an AI:
 
 1. Optional: copy the block from [`rolepack/SWEEP.md`](rolepack/SWEEP.md) into Claude Code. It looks for tasks you repeat and prints a table. Allow or refuse each source it asks to read.
-2. In the same chat, copy the block from [`rolepack/INTERVIEW.md`](rolepack/INTERVIEW.md). Answer its questions and review the draft. It writes `role-pack.json` only after you say yes.
+2. In the same chat, copy the block from [`rolepack/INTERVIEW.md`](rolepack/INTERVIEW.md). Answer its questions and review the draft. It can first write a flow page, `role-flow.html`, that shows the plan as a picture. It writes that page and `role-pack.json` each only after you say yes.
 3. Check the result against [`rolepack/SCHEMA.md`](rolepack/SCHEMA.md). The pack is a first draft, not a proven process; nothing is installed or scheduled.
 
 Claude reads these files on your machine, but their contents go to the model provider as part of the chat. Do not commit the resulting pack to a shared repository. See [`rolepack/README.md`](rolepack/README.md) for the privacy and safety limits.

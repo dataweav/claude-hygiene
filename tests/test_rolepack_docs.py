@@ -186,16 +186,44 @@ class InterviewPromptTest(unittest.TestCase):
         self.assertIn("ask only what is still unclear", self.block)
 
     def test_it_confirms_before_writing_and_never_overwrites(self):
-        self.assertIn("Write nothing until I say yes to that question.", self.block)
+        self.assertIn("Write the flow page only after my yes to the flow page question.", self.block)
+        self.assertIn("Write the pack only after my yes to the pack question.", self.block)
         self.assertIn("Never overwrite a file.", self.block)
+        self.assertIn("was in the current folder before this chat, do not touch it", self.block)
+        early = self.block[:self.block.index("Ask at most 6 questions in total.")]
+        self.assertIn("If role-pack.json is there, tell me and stop.", early)
+        self.assertIn("If role-flow.html is there, tell me, write no flow page", early)
         self.assertIn("Never write inside .claude/ or ~/.claude/.", self.block)
-        self.assertIn("Write only that one new file, in the current folder.", self.block)
+        self.assertIn("Write only these two new files, in the current folder.", self.block)
         self.assertIn("Do not open any file to do this.", self.block)
         # The confirmation question comes after the pack is printed and before the write rules.
         self.assertLess(self.block.index("Print the whole role-pack.json"),
                         self.block.index("Shall I write this to role-pack.json"))
         self.assertLess(self.block.index("Shall I write this to role-pack.json"),
-                        self.block.index("Writing the file:"))
+                        self.block.index("Writing the files:"))
+
+    def test_it_offers_the_flow_page_before_the_pack_and_only_after_a_yes(self):
+        ask = self.block.index("Shall I write the flow page to role-flow.html")
+        self.assertLess(self.block.index("The plan (question 5)."), ask)
+        self.assertLess(ask, self.block.index("The pack (question 6)."))
+        self.assertIn("each only after my yes", self.block)
+        self.assertIn("If I say no, go on with the table only.", self.block)
+        self.assertIn("a change round is not a new question", self.block)
+        self.assertIn("must match the plan I confirmed", self.block)
+
+    def test_the_flow_page_loads_nothing_and_names_its_parts(self):
+        self.assertIn("works with no network", self.block)
+        self.assertIn("no script and no link to a font, an image or any other file", self.block)
+        self.assertIn("Put on it only what is in the plan and in my answers.", self.block)
+        for part in ('"You"', '"Automated"', '"What it reads"', '"What it never does"',
+                     '"What it needs"', '"After version 0"', '"Output"'):
+            self.assertIn(part, self.block)
+        self.assertIn("in the pack or on the flow page", self.block)
+
+    def test_the_flow_page_shows_a_branch_and_each_kept_output(self):
+        self.assertIn("do not use each other's output are a branch: stack them in one column", self.block)
+        self.assertIn("If an earlier step produces something I keep", self.block)
+        self.assertIn("A box takes the height of its own text.", self.block)
 
     def test_it_lists_the_types_it_does_not_create(self):
         self.assertIn("This pack will not create MCP servers, hooks, scripts or scheduled jobs.", self.block)
@@ -203,7 +231,7 @@ class InterviewPromptTest(unittest.TestCase):
         self.assertIn("always_on is null. Do not add scheduled work.", self.block)
 
     def test_it_says_the_file_is_private_and_a_first_draft(self):
-        self.assertIn("Do not commit it to a shared repo.", self.block)
+        self.assertIn("Do not commit them to a shared repo.", self.block)
         self.assertIn("first default to improve, not a proven process", self.block)
 
     def test_its_json_skeleton_parses_and_has_the_six_keys(self):
@@ -286,6 +314,21 @@ class FolderTest(unittest.TestCase):
                 self.assertEqual([w for w in words if hashlib.sha256(w.encode()).hexdigest() in hashes], [])
                 self.assertNotRegex(text, r"/users/|/home/|@[a-z0-9-]+\.[a-z]")
                 self.assertIsNone(SECRET_SHAPED.search(path.read_text(encoding="utf-8")))
+
+    def test_the_sample_flow_page_shows_the_sample_pack_and_loads_nothing(self):
+        pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
+        page = (FOLDER / "examples" / "sample.role-flow.html").read_text(encoding="utf-8")
+        self.assertIn(pack["role"]["one_job"], page)
+        for step in pack["process"]["steps"]:
+            self.assertIn("<h3>%s</h3>" % step["name"], page)
+            self.assertIn(step["does"], page)
+            if step["skill"]:
+                self.assertIn(step["skill"], page)
+        for line in pack["role"]["anti_jobs"]:
+            self.assertIn(line, page)
+        for part in ("You", "Automated", "What it reads", "What it never does", "What it needs", "After version 0"):
+            self.assertIn(part, page)
+        self.assertNotRegex(page.lower(), r"<script|<link|<img|<iframe|https?:|url\(|\bsrc=|@import")
 
     def test_it_holds_no_code(self):
         self.assertEqual(list(FOLDER.rglob("*.py")), [])
