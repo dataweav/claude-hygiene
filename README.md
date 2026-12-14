@@ -50,6 +50,30 @@ curl -fsSLO https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygie
 python3 hygiene_check.py
 ```
 
+### No Python: bash preview (Mac or Linux)
+
+The bash edition gives the same 13 outcomes and score on bash 3.2 or later. It does not produce a PDF, Claude advice, the "found" and "change" wording, the level map or the evidence section. Check one folder at a time.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/dataweav/claude-hygiene/main/hygiene.sh
+```
+
+```bash
+chmod +x hygiene.sh
+```
+
+```bash
+./hygiene.sh
+```
+
+For the same result as JSON:
+
+```bash
+./hygiene.sh --json
+```
+
+Use the Python edition when you need the full report or PDF.
+
 ## What you need
 
 - **Python 3.9 or later.** Check with `python3 --version`. Nothing else to install.
@@ -57,6 +81,36 @@ python3 hygiene_check.py
 - **A network connection for the download only.** The check itself sends nothing anywhere.
 - **To be in the right folder.** Claude Code loads its instruction file from the folder you start it in, so run the check from there. To check several folders, name them: `python3 hygiene_check.py ~/work/a ~/work/b`. With the one-line form, put the folders after the dash: `... | python3 - ~/work/a ~/work/b`.
 - **Claude Code does not need to be running.** The check reads files only.
+
+## More commands
+
+Check several folders in one run:
+
+```bash
+python3 hygiene_check.py ~/work/a ~/work/b
+```
+
+Choose the PDF path, or add Claude's advice from a plain text file under 20,000 bytes:
+
+```bash
+python3 hygiene_check.py --pdf ~/Desktop/setup.pdf
+```
+
+```bash
+python3 hygiene_check.py --advice claude-hygiene-advice.txt
+```
+
+Print the result as JSON, with no PDF:
+
+```bash
+python3 hygiene_check.py --json
+```
+
+Print the evidence as markdown and stop:
+
+```bash
+python3 hygiene_check.py --evidence
+```
 
 ## What you get
 
@@ -74,9 +128,21 @@ python3 hygiene_check.py
 - It never prints a value from a settings file, because those files can hold keys.
 - It does not fix anything. You make the changes, then run it again.
 
-## Inside Claude Code
+## Prompts
 
-If you want Claude to add advice under each failed check, paste the block from `PROMPT.md` into Claude Code, in the project folder. Claude runs the check, shows the output unchanged and adds advice. It cannot change the score.
+### Run the check and add Claude's advice
+
+Copy the block from [`PROMPT.md`](PROMPT.md) into Claude Code, in the project folder you want checked. Claude runs the check, shows its output unchanged and adds advice. It cannot change the score. It then asks whether you want a PDF or a Markdown report; it writes only after you choose.
+
+### Find repeated work and draft a role pack (internal test)
+
+These prompts are separate from the check and are judged by an AI:
+
+1. Optional: copy the block from [`rolepack/SWEEP.md`](rolepack/SWEEP.md) into Claude Code. It looks for tasks you repeat and prints a table. Allow or refuse each source it asks to read.
+2. In the same chat, copy the block from [`rolepack/INTERVIEW.md`](rolepack/INTERVIEW.md). Answer its questions and review the draft. It writes `role-pack.json` only after you say yes.
+3. Check the result against [`rolepack/SCHEMA.md`](rolepack/SCHEMA.md). The pack is a first draft, not a proven process; nothing is installed or scheduled.
+
+Claude reads these files on your machine, but their contents go to the model provider as part of the chat. Do not commit the resulting pack to a shared repository. See [`rolepack/README.md`](rolepack/README.md) for the privacy and safety limits.
 
 ## Limits
 
@@ -100,5 +166,6 @@ If you want Claude to add advice under each failed check, paste the block from `
 | `hygiene.sh` | Preview bash edition for machines with no Python: the same 13 outcomes and score, no PDF and no "found"/"change" wording yet. Its check text is embedded from `python3 hygiene_check.py --data`; a test fails if they differ |
 | `tests/golden/` | 20 fixture setups and the recorded JSON of `hygiene_check.py` for each; both editions are held to it |
 | `PROMPT.md` | The block to paste into Claude Code to run the check |
+| `rolepack/` | Internal-test sweep and interview prompts, the role-pack schema and an example; not read or run by the check |
 | `EVIDENCE.md` | The running list of evidence behind each check: sources, benchmark numbers, what is not shown. Made by `python3 hygiene_check.py --evidence > EVIDENCE.md` from the script; a test fails if the two differ |
 | `tests/` | Tests for finding the setup files, the thirteen checks and the printed result. Run with `python3 -m unittest discover -s tests` |
