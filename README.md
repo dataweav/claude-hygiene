@@ -156,7 +156,7 @@ Claude reads these files on your machine, but their contents go to the model pro
 - **Check 4** finds a settings file that is not valid JSON. It cannot see a file that Claude Code rejects for another reason, such as a value of the wrong type. Checks 5 to 8 read such a file as if it were in effect.
 - **Check 7** looks for an allow rule that is only the tool name, `Bash` or `PowerShell`, alone or followed by `(*)`, `(**)` or `(:*)`. The last two forms are read from Anthropic's wildcard rules and were not tried in Claude Code. A wide rule in another form, such as one that allows every command starting with `sudo`, is not reported. It reads the settings of the folders it is given, so a rule in another project's settings is not seen.
 - **Check 8** reads `sandbox.enabled` in the settings files. It cannot see a sandbox that an organization's settings or a command-line option turns on, and it cannot tell whether the sandbox is able to start. On Linux the sandbox needs two packages installed. On Windows outside WSL2 the sandbox does not run, so the check is not counted there.
-- **Local settings file:** inside a git repository Claude Code may keep `.claude/settings.local.json` at the repository root. The check reads it only from the folder you give. Run it from the repository root until this is fixed.
+- **Local settings file, bash preview only:** inside a git repository Claude Code may keep `.claude/settings.local.json` at the repository root. `hygiene_check.py` reads it there as well as in the folder you give. `hygiene.sh` reads it only from the folder you give, so run the bash preview from the repository root.
 
 ## Files
 
