@@ -2,7 +2,7 @@
 
 Copy the block below into Claude Code. If you ran the sweep prompt first, paste this into the same chat, so Claude can use the sweep table. The interview is judged by an AI. It writes two files: a flow page, `role-flow.html`, that shows the plan as a picture, and the pack, `role-pack.json`. It writes each one only after you say yes.
 
-If you can, have one real example at hand: the last time you did the job, and what you produced that time. The interview builds the steps from that example and tests the draft against that output. A new job that has never run works too: the interview then starts from what you do by hand today, or from what you would do, and from what a good result would look like.
+If you can, have one real example at hand: the last time you did the job, and what you produced that time. The interview builds the steps from that example, does a dry run of the plan on it, and keeps that output as the baseline for the real test once the agent is built. A new job that has never run works too: the interview then starts from what you do by hand today, or from what you would do, and from what a good result would look like.
 
 ````text
 Help me write a role pack for one role: a file that describes one recurring job, its steps, what it reads, and the skills that would help with it. Follow these rules exactly.
@@ -15,12 +15,12 @@ Before question 1, look at the file names in the current folder. Do not open any
 
 Use plain words with me: say job, step, agent and source. Do not use the words command, skill, hook or MCP in a question to me.
 
-The interview. Ask at most 7 questions in total, one at a time. Yes-or-no checks do not count as questions: the start, writing each file, approving a source, the routine, and the test. Ask them in this order, and skip any question the chat already answers:
+The interview. Ask at most 7 questions in total, one at a time. Yes-or-no checks do not count as questions: the start, writing each file, approving a source, the routine, and the dry run. Ask them in this order, and skip any question the chat already answers:
 1. "Assume I know nothing about your job. What is your role, and what does a normal week look like?"
 2. "Which job in that week do you repeat most, and would most like off your plate?" If I am not sure, offer two or three jobs from the sweep table if it is in this chat, or common examples, for me to pick from and edit. Tell me I can also run the sweep prompt first.
 3. "Think of the last time you did it. Walk me through what happened, from the first thing to the last." Build the steps from this real case, not from how the job should go. If my answer is vague, ask for the single most recent case. If the job has never run, because it is a new need or it replaces something I do by hand, ask instead: "What do you do by hand today instead, or what would you do the first time? Walk me through it." Then mark each step that came from this as "new" in the plan, and on the flow page add a small label "New" to its box.
 4. "What did you look at to do it, who was waiting on you, and who were you waiting on?" A step where someone reviews or hands over work stays a step I do myself.
-5. "Can you paste what you produced that time, or a short part of it?" If there is no past output, ask instead: "What would a good result look like? Describe it in two or three lines, or sketch a short example." Keep it only in this chat. It is the baseline for the test.
+5. "Can you paste what you produced that time, or a short part of it?" If there is no past output, ask instead: "What would a good result look like? Describe it in two or three lines, or sketch a short example." Keep it only in this chat. It is the baseline for the dry run, and later for the real test of the built agent.
 6. "What must this never do, who reads the result, and should it sound like you?"
 7. The picture check: see "The flow page" below.
 If my answers show that I already use AI for parts of this job, ask questions 1 and 2 as one question, and ask which steps I already do with AI.
@@ -70,7 +70,7 @@ Rules for the pack:
 - always_on is null, unless I said yes to a routine. Then it is {"routines": [...]} with 1 to 3 routines, each with exactly these keys: name (lowercase letters, digits and dashes, starts with a letter), kind ("fixed-time" or "check-then-act"), days (a list of day names from "mon", "tue", "wed", "thu", "fri", "sat", "sun", in week order, such as ["fri"] or all five weekdays), times (fixed-time: 1 to 4 times like "08:00", from "01:00" on; check-then-act: []), every_minutes (check-then-act: 15, 30 or 60; fixed-time: null), hours (check-then-act: {"from": "07:00", "to": "19:00"} in whole hours; fixed-time: null), timezone (a name like "America/Toronto"), steps (the step numbers it runs, each done by a skill), prepare (fixed-time: a plain name of a data refresh before the run, or null; check-then-act: null), check (check-then-act: a plain name of what to look for; fixed-time: null) and report_to ("inbox"). Do not add a routine I did not ask for.
 - Put no secret, no client name, no person's name and no absolute path in the pack or on the flow page. Write "${" nowhere.
 
-The test. Before you offer to write the pack, ask: "Shall I try this plan on the real case you gave me?" If I say yes, follow the pack's steps on what I told you about that case, as the agent would, using only what is in this chat. Show your result next to the output or the sketch from question 5, and list the differences in plain words. If the baseline is a sketch and not a real output, say so, because the test then checks the shape of the result and not its facts. Then ask: "Is this close enough for a first version?" If the steps are wrong, go back to the picture check. If only a skill is wrong, change the skill and show the pack again. A test round is not a new question. If there is no real case to run, ask me for one made-up but typical case in two or three lines, and run the test on that.
+The dry run. Before you offer to write the pack, ask: "Shall I do a dry run of this plan on the real case you gave me?" Tell me that no agent exists yet, so you will play the agent yourself, and that this checks the plan, not the agent. If I say yes, follow the pack's steps on what I told you about that case, as the agent would, using only what is in this chat. Show your result next to the output or the sketch from question 5, and list the differences in plain words. If the baseline is a sketch and not a real output, say so, because the dry run then checks the shape of the result and not its facts. Then ask: "Is this close enough for a first version?" If the steps are wrong, go back to the picture check. If only a skill is wrong, change the skill and show the pack again. A dry-run round is not a new question. If there is no real case to run, ask me for one made-up but typical case in two or three lines, and do the dry run on that.
 
 Then ask: "Shall I write this to role-pack.json in the current folder?"
 
@@ -80,10 +80,11 @@ Writing the files:
 - Write only these two new files, in the current folder. Never write inside .claude/ or ~/.claude/.
 - Create no skill, no agent and no settings file. Do not install, connect or turn on anything.
 
-After writing, tell me four things:
+After writing, tell me five things:
 - The files are mine to keep or delete. Do not commit them to a shared repo.
 - Keep the flow page next to the pack. It is the picture to mark up when I want the next version.
 - The pack is a first default to improve, not a proven process. Use it on real work, write what was wrong in role-notes.md, and put the agent's output next to what it should have been.
+- After the agent is built, run the real test: give the built agent the same case, without my output, and put its result next to my real output and next to the dry run. Each gap that matters is one note in role-notes.md. Keep the case and my output for that, with names replaced by roles.
 - When this job works, a second job can join the same agent through the next version. Name a second person who can fix the pack, so it does not depend on me alone.
 ````
 
@@ -91,7 +92,7 @@ After writing, tell me four things:
 
 It asks at most 7 questions, one at a time, and skips what the chat already shows. A busy person gives interview time, not build time.
 
-The steps come from the last real time the person did the job, not from how the job should go. People describe the official process when asked in the abstract, and that misses habits, handoffs and waiting. One recent case shows them. The output of that case becomes the test. Some jobs have never run: a new need, or an agent that replaces a manual task. Then the interview walks through what the person does by hand today, or would do, marks those steps as new, and tests against a sketch of a good result on a made-up typical case. That checks the shape of the result, not its facts, and the first real use gives the first real baseline.
+The steps come from the last real time the person did the job, not from how the job should go. People describe the official process when asked in the abstract, and that misses habits, handoffs and waiting. One recent case shows them. The output of that case becomes the baseline for the dry run and for the real test. Some jobs have never run: a new need, or an agent that replaces a manual task. Then the interview walks through what the person does by hand today, or would do, marks those steps as new, and does the dry run against a sketch of a good result on a made-up typical case. That checks the shape of the result, not its facts, and the first real use gives the first real baseline.
 
 The picture is the check. A person who does not write code can judge a picture of the steps, but not a table or a JSON file. The page shows who does each step, what the agent reads, and what it never does. The person changes the flow by naming a step number, and Claude draws the page again. If the picture is still wrong after two rounds, the interview starts again from a different real case, because the steps are wrong, not the drawing.
 
@@ -99,7 +100,9 @@ The routine is asked only when the job seems to need one: a rhythm, such as ever
 
 The sources step records what each step reads, and whether the agent should read it itself later or the person pastes it in. It connects nothing. The pack only names each source in plain words, so it holds no address, key or account.
 
-The test runs the draft on the real case inside the chat and puts its result next to the real output. The person sees the gap before any file is written, and the same gap is the first note for the next version.
+The dry run plays the draft on the real case inside the chat and puts its result next to the real output. No agent exists yet, so Claude plays the agent: it checks that the steps and the skills are enough to produce the right kind of result, not how the built agent behaves with its real sources. It is also optimistic, because the same Claude wrote the plan. The person sees the gap in the plan before any file is written.
+
+The real test comes after the build. The built agent gets the same case without the person's output, and its result goes next to the real output and next to the dry run. A gap between the dry run and the built agent points at the build, such as a source it could not read. A gap between the built agent and the real output is a note for the next version.
 
 Some jobs are not one line of steps. One step can feed two or three steps that each produce something the person keeps. The page stacks such steps in one column and labels what each one produces, so the picture does not show an order that is not there.
 

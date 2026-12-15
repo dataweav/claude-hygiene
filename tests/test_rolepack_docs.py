@@ -307,11 +307,13 @@ class InterviewPromptTest(unittest.TestCase):
         self.assertIn("must match the plan I confirmed", self.block)
 
     def test_it_tests_the_draft_on_the_real_case_before_writing(self):
-        test = self.block.index("Shall I try this plan on the real case you gave me?")
+        test = self.block.index("Shall I do a dry run of this plan on the real case you gave me?")
         self.assertLess(self.block.index("Print the whole role-pack.json"), test)
         self.assertLess(test, self.block.index("Shall I write this to role-pack.json"))
         self.assertIn("using only what is in this chat", self.block)
-        self.assertIn("A test round is not a new question.", self.block)
+        self.assertIn("A dry-run round is not a new question.", self.block)
+        self.assertIn("this checks the plan, not the agent", self.block)
+        self.assertIn("After the agent is built, run the real test", self.block)
 
     def test_the_sources_step_connects_nothing(self):
         self.assertIn("This pack does not connect anything.", self.block)
