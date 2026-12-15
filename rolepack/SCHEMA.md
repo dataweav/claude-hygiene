@@ -53,13 +53,13 @@ A pack with a routine has `"wake": "on demand and scheduled"` and an `always_on`
 |---|---|---|
 | `schema_version` | the integer `2`, or `1` for an older pack. A schema 1 pack must have `always_on` set to `null`. Anything else is refused | So a tool knows which rules apply |
 | `role.id` | `^[a-z][a-z0-9-]{1,30}$`, not `default`. The bot is named `<id>-agent` | It becomes a folder and agent name |
-| `role.title`, `role.voice`, `role.audience` | one line each, at most 120 characters | They are short fields in the agent's instructions |
+| `role.title`, `role.voice`, `role.audience` | one line each, at most 120 characters. `role.title` does not end in `assistant` | They are short fields in the agent's instructions. The build adds the word assistant after the title |
 | `role.one_job` | one sentence, at most 200 characters, no `"` and no `\` | It is used twice: in the instructions and in a description that must be quote-safe |
 | `role.anti_jobs` | 1 to 5 lines, each starts with `Never`, no `"` and no `\` (the first one also goes into `description`) | The limits of the agent, said plainly |
 | `process.source` | `interview`, `sweep`, `library` or `hand` | Where the steps came from |
 | `process.attribution` | text. Must not be empty when `source` is `library` | Some process libraries require credit |
 | `process.steps` | 3 to 9 items: `n`, `name`, `does`, `input`, `output`, `skill`. `skill` is a name from `skills`, or `null` for a step the person does | One page, each step tied to a skill or to the person |
-| `skills` | 1 to 5 items: `name`, `description`, `steps`, `output`, `side_effects`, `evals` | A small starter set |
+| `skills` | 1 to 5 items: `name`, `description`, `steps`, `output`, `side_effects`, `evals` | A small starter set. A skill's body is only its steps, so each step is a full sentence of procedure; a tool warns on a step under five words |
 | `skills[].name` | `^[a-z][a-z0-9-]{1,63}$` | At most 64 characters |
 | `skills[].description` | at most 1024 characters, starts with `Use when ` or `Use for ` | The limit of the skill format, and it says when to use the skill |
 | `skills[].side_effects` | must be `false` in v0 | A v0 skill reads and advises only |

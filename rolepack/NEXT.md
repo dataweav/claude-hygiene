@@ -70,12 +70,13 @@ The pack rules:
 - It has exactly six top-level keys: schema_version, role, process, skills, agent, always_on.
 - schema_version is the number 2. If the newest pack has 1, the next version has 2. That is the only change no note needs.
 - role.id is lowercase letters, digits and dashes, 2 to 31 characters, starts with a letter, and is not "default". Keep the same id as the newest pack.
-- role.title, role.voice and role.audience are one line each, at most 120 characters.
+- role.title, role.voice and role.audience are one line each, at most 120 characters. role.title does not end in "assistant".
 - role.one_job is one sentence, at most 200 characters, with no double quote and no backslash.
 - role.anti_jobs has 1 to 5 lines. Each starts with "Never" and has no double quote and no backslash.
 - process.source is "interview", "sweep", "library" or "hand". process.attribution is not empty when source is "library".
 - process.steps has 3 to 9 steps, numbered from 1, each with n, name, does, input, output and skill. Each step's skill is the name of a skill in the pack, or null for a step I do myself.
 - skills has 1 to 5 skills, each with name, description, steps, output, side_effects and evals. Each name is lowercase letters, digits and dashes, starts with a letter, at most 64 characters. Each description is at most 1024 characters and starts with "Use when " or "Use for ". Remove a skill that no step uses.
+- Each skill step is one full sentence of procedure: what to read, what to do with it, and what to write.
 - side_effects is false for every skill.
 - Each skill has 3 to 5 trigger checks: at least 2 in should_trigger and at least 1 in should_not_trigger. If a note shows the skill woke when it should not, or did not wake when it should, add that case as a check.
 - agent.wake is "on demand", or "on demand and scheduled" if always_on has a routine. agent.tools is "read-and-advise". agent.env_requires has 0 to 5 sources, each with exactly source (a plain name, one line, at most 60 characters, with no address, link or path), steps (1 or more step numbers that exist in process.steps) and access ("read" or "paste"). When steps are renumbered, renumber them here too. It is an empty list if there are none.
@@ -87,11 +88,12 @@ Writing the files:
 - Write only these two new files, in the current folder. Never overwrite a file. Never change or delete the older packs, their flow pages or the notes. The one exception is the flow page that you wrote in this chat: replace it when I ask for a change to the plan.
 - Never write inside .claude/ or ~/.claude/. Create no skill, no agent and no settings file. Do not install or turn on anything.
 
-After writing, tell me four things:
+After writing, tell me five things:
 - The older versions are still here, so I can compare them or go back.
 - Start a fresh notes file for the next round. The notes used for this version are done: rename role-notes.md yourself, for example to role-notes.vN-1.md (use the real number), because you do not change it.
 - The files are mine to keep or delete. Do not commit them to a shared repo.
 - The new pack is still a draft to improve, not a proven process.
+- To update the built agent: in the hermes-bots repo, run the prompt in role-packs/BUILD.md with the new pack. It uses bin/rolepack build with --update, which keeps the agent's hand-written files, then runs the real test again on the case that showed the problem.
 ````
 
 ## Why the prompt is written this way

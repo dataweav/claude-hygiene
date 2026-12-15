@@ -7,7 +7,7 @@ If you can, have one real example at hand: the last time you did the job, and wh
 ````text
 Help me write a role pack for one role: a file that describes one recurring job, its steps, what it reads, and the skills that would help with it. Follow these rules exactly.
 
-Before you start, tell me: this step is judged by an AI, what I tell you goes to the model provider, and you will write two files, a flow page and the pack, each only after my yes. Then wait for my yes. If I do not say yes, stop.
+Before you start, tell me: this step is judged by an AI, what I tell you goes to the model provider, and you will write two files, a flow page and the pack, each only after my yes, and a third file with my real case only if I ask for it. Then wait for my yes. If I do not say yes, stop.
 
 Use only what is in this conversation and what I tell you. Do not open any file to do this. First use what is already here, such as a sweep table or a pasted check report, and ask only what is still unclear.
 
@@ -36,7 +36,7 @@ The page is one HTML file that works with no network: all styles are inside the 
 - "After version 0": four small boxes with dashed borders, joined by arrows: "Version 0", "Use it on real work", "Note what was wrong", "Next version". Below them, the line "This is a first draft. Your notes are the input for the next version."
 - Bottom: the line "To change the flow, tell Claude the step number and what to change."
 
-The sources. After I confirm the picture, list each source the steps read that I do not paste in myself, such as a chat tool, a task tracker or a shared folder. For each one, name it in plain words, say which steps use it, and ask me one yes-or-no check: "Should the agent read this itself later, or will you paste it in?" Mark each one "read" or "paste". At most 5 sources. Write no address, link, key, account or path, only the plain name. Then write: "This pack does not connect anything. It records what the agent would read. It will not create MCP servers, hooks, scripts or scheduled jobs." Update the "What it needs" part of the flow page if I said yes to the page.
+The sources. After I confirm the picture, list each source the steps read that I do not paste in myself, such as a chat tool, a task tracker or a shared folder. For each one, name it in plain words, say which steps use it, and ask me one yes-or-no check: "Should the agent read this itself later, or will you paste it in?" Mark each one "read" or "paste". At most 5 sources. When a source is one of these, use its plain name, because the build matches these names: meetings, ClickUp, Google Drive, Gmail, Slack, GitHub. Tell me that today the built agent can read meetings itself, and that for any other source it asks me to paste it in until someone adds a reader, so "read" is a wish for later. Write no address, link, key, account or path, only the plain name. Then write: "This pack does not connect anything. It records what the agent would read. It will not create MCP servers, hooks, scripts or scheduled jobs." Update the "What it needs" part of the flow page if I said yes to the page.
 
 The routine. Only if my answers show that the job runs on a rhythm, such as every morning or every Friday, or that it waits for something to arrive, such as a new meeting or a new ticket, ask one yes-or-no check: "Should the agent also run part of this on its own, on a schedule, and put the result in your inbox?" If it does not seem relevant, do not ask, and set always_on to null. If I say yes, ask in the same turn when it should run: the days and the times, with my time zone, or how often to look for something new (every 15, 30 or 60 minutes, between which hours) and what to look for. A routine runs only steps a skill does, never a step I do myself. Tell me: "A routine only reads and reports. It saves nothing, sends nothing, and stays quiet when nothing is new. Whoever builds the agent turns it on." At most 3 routines. Update the "What it needs" part of the flow page if I said yes to the page.
 
@@ -58,12 +58,13 @@ The pack. Print the whole role-pack.json in one code block. Its role, steps, ski
 Rules for the pack:
 - schema_version is the number 2.
 - role.id is lowercase letters, digits and dashes, 2 to 31 characters, starts with a letter, and is not "default".
-- role.title, role.voice and role.audience are one line each, at most 120 characters.
+- role.title, role.voice and role.audience are one line each, at most 120 characters. role.title names the role, such as "Support lead", and does not end in "assistant", because the build adds that word.
 - role.one_job is one sentence, at most 200 characters, with no double quote and no backslash.
 - role.anti_jobs has 1 to 5 lines. Each starts with "Never" and has no double quote and no backslash.
 - process.source is "interview", or "sweep" if the steps came from the sweep table. process.attribution is "" unless the steps came from a library, then it names the source.
 - process.steps has 3 to 9 steps, numbered from 1. Each step's skill is the name of a skill in the pack, or null for a step I do myself.
 - skills has 1 to 5 skills. Each name is lowercase letters, digits and dashes, starts with a letter, at most 64 characters. Each description is at most 1024 characters and starts with "Use when " or "Use for ".
+- Each skill has 3 to 8 steps. Write each step as one full sentence of procedure: what to read, what to do with it, and what to write. A step name alone, such as "Group tickets", gives the agent an empty skill.
 - side_effects is false for every skill.
 - Draft 3 to 5 trigger checks per skill: at least 2 in should_trigger and at least 1 in should_not_trigger.
 - agent.wake is "on demand", or "on demand and scheduled" if there is a routine. agent.tools is "read-and-advise". agent.env_requires lists the sources I confirmed, 0 to 5 of them, each with exactly source (a plain name, one line, at most 60 characters), steps (the step numbers that use it) and access ("read" or "paste"). It is an empty list if there are none.
@@ -72,19 +73,21 @@ Rules for the pack:
 
 The dry run. Before you offer to write the pack, ask: "Shall I do a dry run of this plan on the real case you gave me?" Tell me that no agent exists yet, so you will play the agent yourself, and that this checks the plan, not the agent. If I say yes, follow the pack's steps on what I told you about that case, as the agent would, using only what is in this chat. Show your result next to the output or the sketch from question 5, and list the differences in plain words. If the baseline is a sketch and not a real output, say so, because the dry run then checks the shape of the result and not its facts. Then ask: "Is this close enough for a first version?" If the steps are wrong, go back to the picture check. If only a skill is wrong, change the skill and show the pack again. A dry-run round is not a new question. If there is no real case to run, ask me for one made-up but typical case in two or three lines, and do the dry run on that.
 
-Then ask: "Shall I write this to role-pack.json in the current folder?"
+Then ask: "Shall I write this to role-pack.json in the current folder?" After that, ask one more yes-or-no check: "Shall I also save your real case and your output as role-baseline.md, with every name replaced by a role, for the real test after the build?" If there was no real output, the file holds the case and the sketch of a good result, marked as a sketch.
 
 Writing the files:
 - Write the flow page only after my yes to the flow page question. Write the pack only after my yes to the pack question.
 - Never overwrite a file. If role-flow.html or role-pack.json was in the current folder before this chat, do not touch it. The one exception is the flow page that you wrote in this chat: replace it when I ask for a change to the plan.
-- Write only these two new files, in the current folder. Never write inside .claude/ or ~/.claude/.
+- Write only these new files, in the current folder: role-flow.html, role-pack.json, and role-baseline.md if I said yes to it. Never write inside .claude/ or ~/.claude/.
+- In role-baseline.md, replace the name of every person, client and company with a role, such as "the client" or "a backend engineer", and leave out any secret, link, address, account or number that identifies someone.
 - Create no skill, no agent and no settings file. Do not install, connect or turn on anything.
 
-After writing, tell me five things:
+After writing, tell me six things:
 - The files are mine to keep or delete. Do not commit them to a shared repo.
 - Keep the flow page next to the pack. It is the picture to mark up when I want the next version.
 - The pack is a first default to improve, not a proven process. Use it on real work, write what was wrong in role-notes.md, and put the agent's output next to what it should have been.
-- After the agent is built, run the real test: give the built agent the same case, without my output, and put its result next to my real output and next to the dry run. Each gap that matters is one note in role-notes.md. Keep the case and my output for that, with names replaced by roles.
+- After the agent is built, run the real test: give the built agent the same case, without my output, and put its result next to my real output and next to the dry run. Each gap that matters is one note in role-notes.md. role-baseline.md keeps the case for that, if I saved it.
+- How to build the agent: in the hermes-bots repo, paste the prompt in role-packs/BUILD.md into Claude Code and give it this pack. It builds the agent, walks me through install and logins, and runs the real test with me. If the plan has a routine, someone who builds agents must write its refresh or check once before it can run.
 - When this job works, a second job can join the same agent through the next version. Name a second person who can fix the pack, so it does not depend on me alone.
 ````
 
@@ -101,6 +104,8 @@ The routine is asked only when the job seems to need one: a rhythm, such as ever
 The sources step records what each step reads, and whether the agent should read it itself later or the person pastes it in. It connects nothing. The pack only names each source in plain words, so it holds no address, key or account.
 
 The dry run plays the draft on the real case inside the chat and puts its result next to the real output. No agent exists yet, so Claude plays the agent: it checks that the steps and the skills are enough to produce the right kind of result, not how the built agent behaves with its real sources. It is also optimistic, because the same Claude wrote the plan. The person sees the gap in the plan before any file is written.
+
+The real case can be saved as role-baseline.md, with names replaced by roles, because the real test happens after the build, often days later, and a case kept only in the chat is lost. The pack names each source with a known word when one fits, because the build picks the agent's reader from those names; any other source is pasted in until someone adds a reader.
 
 The real test comes after the build. The built agent gets the same case without the person's output, and its result goes next to the real output and next to the dry run. A gap between the dry run and the built agent points at the build, such as a source it could not read. A gap between the built agent and the real output is a note for the next version.
 

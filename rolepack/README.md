@@ -11,7 +11,7 @@ Both prompts are judged by an AI. When you paste one into Claude, Claude does th
 | File | What it is |
 |---|---|
 | `SWEEP.md` | A prompt that looks for tasks you repeat and names the lightest thing that would help with each one. It prints a table in the chat. It writes no file. |
-| `INTERVIEW.md` | A prompt that asks you at most 7 questions about one job, starting from the last real time you did it, and drafts a `role-pack.json`. Before the pack, it writes a flow page, `role-flow.html`, that shows the plan as a picture, lists what each step reads, and tests the draft against your real output. It writes each file only after you say yes. |
+| `INTERVIEW.md` | A prompt that asks you at most 7 questions about one job, starting from the last real time you did it, and drafts a `role-pack.json`. Before the pack, it writes a flow page, `role-flow.html`, that shows the plan as a picture, lists what each step reads, and does a dry run of the draft against your real output. It writes each file only after you say yes, and can keep your real case as `role-baseline.md` for the real test after the build. |
 | `NEXT.md` | A prompt that takes your pack, its flow page and your notes from real use, and drafts the next version as new files, `role-pack.vN.json` and `role-flow.vN.html`. Every change must come from a note. It reads and writes each file only after you say yes, and it never changes the files you have. |
 | `SCHEMA.md` | The rules of `role-pack.json`, schema version 2. Version 2 adds routines: work the agent may run on its own on a schedule, which a tool that builds the agent creates switched off. |
 | `examples/sample.role-pack.json` | A made-up pack that follows those rules. |
@@ -23,7 +23,8 @@ Both prompts are judged by an AI. When you paste one into Claude, Claude does th
 2. In the same chat, paste the block from `INTERVIEW.md`. Have one real example of the job at hand, and what you produced that time. Answer its questions.
 3. Say yes to the flow page, open `role-flow.html` in a browser, and read the plan as a picture. To change a step, tell Claude the step number and what to change.
 4. Say which sources the agent should read itself later and which you will paste in, and let it try the plan on your real example. Read the pack it shows you. Only if you say yes does it write `role-pack.json` in the current folder.
-5. Later: use the pack on real work and write down what was wrong in `role-notes.md`. Then paste the block from `NEXT.md` to draft the next version.
+5. Build the agent: if your team builds agents with Hermes, open its `hermes-bots` repo, paste the prompt in `role-packs/BUILD.md` into Claude Code, and give it your pack. One command makes the agent folder; the prompt walks you through install, logins and the real test on your example (keep it as `role-baseline.md` when the interview offers).
+6. Later: use the agent on real work and write down what was wrong in `role-notes.md`. Then paste the block from `NEXT.md` to draft the next version, and build it again with `--update`.
 
 ## For people who work on this repo
 

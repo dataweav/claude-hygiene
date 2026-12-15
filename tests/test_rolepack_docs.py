@@ -132,6 +132,8 @@ def pack_errors(pack):
         value = role.get(key)
         if not isinstance(value, str) or not value or len(value) > 120 or "\n" in value:
             errors.append("role." + key)
+    if isinstance(role.get("title"), str) and re.search(r"\bassistant\W*$", role["title"], re.I):
+        errors.append("role.title")
     one_job = role.get("one_job")
     if not isinstance(one_job, str) or not one_job or len(one_job) > 200 or re.search(r'["\\\n]', one_job):
         errors.append("role.one_job")
@@ -288,13 +290,29 @@ class InterviewPromptTest(unittest.TestCase):
         self.assertIn("If role-pack.json is there, tell me and stop.", early)
         self.assertIn("If role-flow.html is there, tell me and stop.", early)
         self.assertIn("Never write inside .claude/ or ~/.claude/.", self.block)
-        self.assertIn("Write only these two new files, in the current folder.", self.block)
+        self.assertIn("Write only these new files, in the current folder: role-flow.html, role-pack.json, and "
+                      "role-baseline.md if I said yes to it.", self.block)
         self.assertIn("Do not open any file to do this.", self.block)
         # The confirmation question comes after the pack is printed and before the write rules.
         self.assertLess(self.block.index("Print the whole role-pack.json"),
                         self.block.index("Shall I write this to role-pack.json"))
         self.assertLess(self.block.index("Shall I write this to role-pack.json"),
                         self.block.index("Writing the files:"))
+
+    def test_it_keeps_the_baseline_and_points_to_the_build(self):
+        ask = self.block.index("Shall I also save your real case and your output as role-baseline.md")
+        self.assertLess(self.block.index("Shall I write this to role-pack.json"), ask)
+        self.assertLess(ask, self.block.index("Writing the files:"))
+        self.assertIn("replace the name of every person, client and company with a role", self.block)
+        self.assertIn("After writing, tell me six things:", self.block)
+        self.assertIn("paste the prompt in role-packs/BUILD.md into Claude Code", self.block)
+        self.assertIn("must write its refresh or check once before it can run", self.block)
+
+    def test_it_asks_for_procedure_steps_known_sources_and_a_plain_title(self):
+        self.assertIn("Write each step as one full sentence of procedure", self.block)
+        self.assertIn("does not end in \"assistant\"", self.block)
+        self.assertIn("meetings, ClickUp, Google Drive, Gmail, Slack, GitHub", self.block)
+        self.assertIn('so "read" is a wish for later', self.block)
 
     def test_it_offers_the_flow_page_before_the_pack_and_only_after_a_yes(self):
         ask = self.block.index("Shall I write the flow page to role-flow.html")
@@ -416,6 +434,7 @@ class SchemaAndSampleTest(unittest.TestCase):
             "schema_version": lambda p: p.update(schema_version=3),
             "schema_version: 1 has no routines": lambda p: p.update(schema_version=1),
             "role.id": lambda p: p["role"].update(id="default"),
+            "role.title": lambda p: p["role"].update(title="Support assistant"),
             "role.one_job": lambda p: p["role"].update(one_job='Say "hi"'),
             "role.anti_jobs": lambda p: p["role"].update(anti_jobs=["Always reply."]),
             "process.attribution": lambda p: p["process"].update(source="library", attribution=""),
