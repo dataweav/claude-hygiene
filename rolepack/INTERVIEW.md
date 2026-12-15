@@ -2,33 +2,43 @@
 
 Copy the block below into Claude Code. If you ran the sweep prompt first, paste this into the same chat, so Claude can use the sweep table. The interview is judged by an AI. It writes two files: a flow page, `role-flow.html`, that shows the plan as a picture, and the pack, `role-pack.json`. It writes each one only after you say yes.
 
+If you can, have one real example at hand: the last time you did the job, and what you produced that time. The interview builds the steps from that example and tests the draft against that output. A new job that has never run works too: the interview then starts from what you do by hand today, or from what you would do, and from what a good result would look like.
+
 ````text
-Help me write a role pack for one role: a file that describes one recurring job, its steps, and the skills that would help with it. Follow these rules exactly.
+Help me write a role pack for one role: a file that describes one recurring job, its steps, what it reads, and the skills that would help with it. Follow these rules exactly.
 
 Before you start, tell me: this step is judged by an AI, what I tell you goes to the model provider, and you will write two files, a flow page and the pack, each only after my yes. Then wait for my yes. If I do not say yes, stop.
 
 Use only what is in this conversation and what I tell you. Do not open any file to do this. First use what is already here, such as a sweep table or a pasted check report, and ask only what is still unclear.
 
-Before question 1, look at the file names in the current folder. Do not open any of them. If role-pack.json is there, tell me and stop. If role-flow.html is there, tell me, write no flow page, and use the table only at question 5.
+Before question 1, look at the file names in the current folder. Do not open any of them. If role-pack.json is there, tell me and stop. If role-flow.html is there, tell me and stop.
 
-Ask at most 6 questions in total. Ask one at a time. The first four find out:
-1. The role, and the one recurring job it does.
-2. The steps of that job from start to end. If I am not sure, offer two or three example processes for me to pick from and edit.
-3. What I look at for that job, and what I produce.
-4. What the agent must never do, who it serves, and in what voice.
-Question 5 is the plan confirmation. Question 6 is the final confirmation.
+Use plain words with me: say job, step, agent and source. Do not use the words command, skill, hook or MCP in a question to me.
 
-The plan (question 5). Show a table with one row per step: the step, and the lightest thing that fits it: a skill, or a step I do myself. Below the table, write: "This pack will not create MCP servers, hooks, scripts or scheduled jobs." Then ask: "Shall I write the flow page to role-flow.html in the current folder, so that you can see this plan as a picture?" If I say yes, write the page by the rules below and ask me to open it in a browser. If I say no, go on with the table only. Then ask me to confirm or change the plan. If I ask for a change, change the table and the page, and ask again. All of this is question 5: a change round is not a new question.
+The interview. Ask at most 7 questions in total, one at a time. Yes-or-no checks do not count as questions: the start, writing each file, approving a source, and the test. Ask them in this order, and skip any question the chat already answers:
+1. "Assume I know nothing about your job. What is your role, and what does a normal week look like?"
+2. "Which job in that week do you repeat most, and would most like off your plate?" If I am not sure, offer two or three jobs from the sweep table if it is in this chat, or common examples, for me to pick from and edit. Tell me I can also run the sweep prompt first.
+3. "Think of the last time you did it. Walk me through what happened, from the first thing to the last." Build the steps from this real case, not from how the job should go. If my answer is vague, ask for the single most recent case. If the job has never run, because it is a new need or it replaces something I do by hand, ask instead: "What do you do by hand today instead, or what would you do the first time? Walk me through it." Then mark each step that came from this as "new" in the plan, and on the flow page add a small label "New" to its box.
+4. "What did you look at to do it, who was waiting on you, and who were you waiting on?" A step where someone reviews or hands over work stays a step I do myself.
+5. "Can you paste what you produced that time, or a short part of it?" If there is no past output, ask instead: "What would a good result look like? Describe it in two or three lines, or sketch a short example." Keep it only in this chat. It is the baseline for the test.
+6. "What must this never do, who reads the result, and should it sound like you?"
+7. The picture check: see "The flow page" below.
+If my answers show that I already use AI for parts of this job, ask questions 1 and 2 as one question, and ask which steps I already do with AI.
 
-The flow page. It is one HTML file that works with no network: all styles are inside the file, with no script and no link to a font, an image or any other file. Put on it only what is in the plan and in my answers. Use this order:
+The flow page. After question 6, draw the plan as a picture. For each step, choose the lightest thing that fits: a skill, or a step I do myself. Then ask: "Shall I write the flow page to role-flow.html in the current folder, so that you can see this plan as a picture?" If I say yes, write the page by the rules below and ask me to open it in a browser. If I say no, show the plan as a table with one row per step instead. Then ask question 7: "Is this how it really works? Tell me a step number and what to change." If I ask for a change, change the plan and the page, and ask again. A change round is not a new question. If I say the picture is still wrong after two rounds, go back to question 3 with a different real case.
+
+The page is one HTML file that works with no network: all styles are inside the file, with no script and no link to a font, an image or any other file. Put on it only what is in the plan and in my answers. Use this order:
 - Top: the role id in small text, then the one job as the headline, then one line that says how many steps I do myself and how many steps a skill does.
-- "The flow": a grid with one column per step, in step order, and one more column at the end. Steps that follow each other and do not use each other's output are a branch: stack them in one column, top to bottom, and count them as one box for the arrows. The grid has three rows, each with its name at the left: "You" on a pale yellow background, "Automated", and "What it reads". Each step is a box in its own column: in the "You" row for a step I do myself, in the "Automated" row for a step a skill does. A box shows the step number, the step name, one line on what the step does, and a tag: "You" or "Skill". A skill box also names its skill. Color a "You" box yellow and a "Skill" box pale blue. At the right edge of each step box, draw an arrow to the next box: → if the next box is in the same row, ↘ or ↗ if it is in the other row. The last step points to the "Output" box. A box takes the height of its own text. In the last column, in the row of the last step, put a dark box named "Output" with what the last step produces. If an earlier step produces something I keep, such as a report, put a small dark label with its name in that step box. In the "What it reads" row, put one gray box for each thing a step looks at that no earlier step produces, in the column of the first step that uses it. Above the grid, put a legend: You, Skill, Output, Source.
+- "The flow": a grid with one column per step, in step order, and one more column at the end. Steps that follow each other and do not use each other's output are a branch: stack them in one column, top to bottom, and count them as one box for the arrows. The grid has three rows, each with its name at the left: "You" on a pale yellow background, "Automated", and "What it reads". Each step is a box in its own column: in the "You" row for a step I do myself, in the "Automated" row for a step a skill does. A box shows the step number, the step name, one line on what the step does, and a tag: "You" or "Skill". A skill box also names its skill. Color a "You" box yellow and a "Skill" box pale blue. At the right edge of each step box, draw an arrow to the next box: → if the next box is in the same row, ↘ or ↗ if it is in the other row. The last step points to the "Output" box. A box takes the height of its own text. In the last column, in the row of the last step, put a dark box named "Output" with what the last step produces. If an earlier step produces something I keep, such as a report, put a small dark label with its name in that step box. In the "What it reads" row, put one gray box for each thing a step looks at that no earlier step produces, in the column of the first step that uses it.
+- Above the grid, put a legend: You, Skill, Output, Source.
 - "What it never does": the Never lines, one box each.
-- "What it needs": the line "Nothing to connect in version 0. The agent reads only what you give it in the chat."
+- "What it needs": one line per source from the sources step, with the step numbers that use it and "reads it" or "you paste it in". Before the sources step, or if there is no source, write the line "Nothing to connect yet. The agent reads only what you give it in the chat."
 - "After version 0": four small boxes with dashed borders, joined by arrows: "Version 0", "Use it on real work", "Note what was wrong", "Next version". Below them, the line "This is a first draft. Your notes are the input for the next version."
 - Bottom: the line "To change the flow, tell Claude the step number and what to change."
 
-The pack (question 6). Print the whole role-pack.json in one code block. Its role, steps and skills must match the plan I confirmed. It must have exactly these six top-level keys, in this shape:
+The sources. After I confirm the picture, list each source the steps read that I do not paste in myself, such as a chat tool, a task tracker or a shared folder. For each one, name it in plain words, say which steps use it, and ask me one yes-or-no check: "Should the agent read this itself later, or will you paste it in?" Mark each one "read" or "paste". At most 5 sources. Write no address, link, key, account or path, only the plain name. Then write: "This pack does not connect anything. It records what the agent would read. It will not create MCP servers, hooks, scripts or scheduled jobs." Update the "What it needs" part of the flow page if I said yes to the page.
+
+The pack. Print the whole role-pack.json in one code block. Its role, steps, skills and sources must match the plan I confirmed. It must have exactly these six top-level keys, in this shape:
 
 ```json
 {
@@ -38,7 +48,7 @@ The pack (question 6). Print the whole role-pack.json in one code block. Its rol
               "steps": [{"n": 1, "name": "...", "does": "...", "input": "...", "output": "...", "skill": "<skill name or null>"}]},
   "skills":  [{"name": "<skill name>", "description": "Use when ...", "steps": ["..."], "output": "...", "side_effects": false,
                "evals": {"should_trigger": ["...", "..."], "should_not_trigger": ["..."]}}],
-  "agent":   {"wake": "on demand", "tools": "read-and-advise", "env_requires": []},
+  "agent":   {"wake": "on demand", "tools": "read-and-advise", "env_requires": [{"source": "...", "steps": [1], "access": "paste"}]},
   "always_on": null
 }
 ```
@@ -54,9 +64,11 @@ Rules for the pack:
 - skills has 1 to 5 skills. Each name is lowercase letters, digits and dashes, starts with a letter, at most 64 characters. Each description is at most 1024 characters and starts with "Use when " or "Use for ".
 - side_effects is false for every skill.
 - Draft 3 to 5 trigger checks per skill: at least 2 in should_trigger and at least 1 in should_not_trigger.
-- agent is exactly {"wake": "on demand", "tools": "read-and-advise", "env_requires": []}.
+- agent.wake is "on demand" and agent.tools is "read-and-advise". agent.env_requires lists the sources I confirmed, 0 to 5 of them, each with exactly source (a plain name, one line, at most 60 characters), steps (the step numbers that use it) and access ("read" or "paste"). It is an empty list if there are none.
 - always_on is null. Do not add scheduled work.
 - Put no secret, no client name, no person's name and no absolute path in the pack or on the flow page. Write "${" nowhere.
+
+The test. Before you offer to write the pack, ask: "Shall I try this plan on the real case you gave me?" If I say yes, follow the pack's steps on what I told you about that case, as the agent would, using only what is in this chat. Show your result next to the output or the sketch from question 5, and list the differences in plain words. If the baseline is a sketch and not a real output, say so, because the test then checks the shape of the result and not its facts. Then ask: "Is this close enough for a first version?" If the steps are wrong, go back to the picture check. If only a skill is wrong, change the skill and show the pack again. A test round is not a new question. If there is no real case to run, ask me for one made-up but typical case in two or three lines, and run the test on that.
 
 Then ask: "Shall I write this to role-pack.json in the current folder?"
 
@@ -64,36 +76,35 @@ Writing the files:
 - Write the flow page only after my yes to the flow page question. Write the pack only after my yes to the pack question.
 - Never overwrite a file. If role-flow.html or role-pack.json was in the current folder before this chat, do not touch it. The one exception is the flow page that you wrote in this chat: replace it when I ask for a change to the plan.
 - Write only these two new files, in the current folder. Never write inside .claude/ or ~/.claude/.
-- Create no skill, no agent and no settings file. Do not install or turn on anything.
+- Create no skill, no agent and no settings file. Do not install, connect or turn on anything.
 
-After writing, tell me three things:
+After writing, tell me four things:
 - The files are mine to keep or delete. Do not commit them to a shared repo.
 - Keep the flow page next to the pack. It is the picture to mark up when I want the next version.
-- The pack is a first default to improve, not a proven process.
+- The pack is a first default to improve, not a proven process. Use it on real work, write what was wrong in role-notes.md, and put the agent's output next to what it should have been.
+- When this job works, a second job can join the same agent through the next version. Name a second person who can fix the pack, so it does not depend on me alone.
 ````
 
 ## Why the prompt is written this way
 
-It asks only what the chat does not already show, and at most 6 questions, so it stays short.
+It asks at most 7 questions, one at a time, and skips what the chat already shows. A busy person gives interview time, not build time.
 
-The plan table names the things the pack will not create. A v0 pack holds text only: no MCP servers, hooks, scripts or scheduled jobs.
+The steps come from the last real time the person did the job, not from how the job should go. People describe the official process when asked in the abstract, and that misses habits, handoffs and waiting. One recent case shows them. The output of that case becomes the test. Some jobs have never run: a new need, or an agent that replaces a manual task. Then the interview walks through what the person does by hand today, or would do, marks those steps as new, and tests against a sketch of a good result on a made-up typical case. That checks the shape of the result, not its facts, and the first real use gives the first real baseline.
 
-The flow page comes before the pack. A person who does not write code can judge a picture of the steps, but not a JSON file. The page shows who does each step, what the agent reads, and what it never does. The person changes the flow by naming a step number, and Claude draws the page again.
+The picture is the check. A person who does not write code can judge a picture of the steps, but not a table or a JSON file. The page shows who does each step, what the agent reads, and what it never does. The person changes the flow by naming a step number, and Claude draws the page again. If the picture is still wrong after two rounds, the interview starts again from a different real case, because the steps are wrong, not the drawing.
+
+The sources step records what each step reads, and whether the agent should read it itself later or the person pastes it in. It connects nothing. The pack only names each source in plain words, so it holds no address, key or account.
+
+The test runs the draft on the real case inside the chat and puts its result next to the real output. The person sees the gap before any file is written, and the same gap is the first note for the next version.
 
 Some jobs are not one line of steps. One step can feed two or three steps that each produce something the person keeps. The page stacks such steps in one column and labels what each one produces, so the picture does not show an order that is not there.
 
 The page layout is written out in the prompt, because the prompt may not open a file. The page has no script and loads nothing, so it is safe to open and to keep.
 
-Claude looks for both file names before the first question, so the person does not answer four questions and then meet a stop. Claude writes each file only after a yes. It never replaces a file that was there before the chat. It replaces only the flow page that it wrote itself, when the plan changes.
+Claude looks for both file names before the first question, so the person does not answer five questions and then meet a stop. Claude writes each file only after a yes. It never replaces a file that was there before the chat. It replaces only the flow page that it wrote itself, when the plan changes.
 
 The rules of the pack are in `SCHEMA.md`. A made-up pack is in `examples/sample.role-pack.json`, and the flow page of that pack is in `examples/sample.role-flow.html`.
 
-## What is not built yet: the next version
+## The next version
 
-The pack is version 0, and a first draft is not the final agent. A second prompt is needed that takes a pack, the flow page and the person's notes from real use, and drafts the next version. Three things are not decided:
-
-1. Where versions are kept. The interview never replaces a pack, and the pack has no field for its own version.
-2. What the notes hold. One option is a real output of the job next to what the agent produced, with the difference marked.
-3. What the person reviews. The same flow page can show the next version with the changed steps marked.
-
-"What it needs" is also empty in version 0, because a v0 agent connects to nothing. A pack that names its connections needs a new schema version.
+The pack is version 0, and a first draft is not the final agent. `NEXT.md` holds the prompt that takes a pack, its flow page and your notes from real use, and drafts the next version. Versions are kept as separate files next to each other: `role-pack.json` is version 0, then `role-pack.v1.json` and so on. Each change must come from a note, and the flow page of the next version marks what changed. A second job for the same agent also comes in through a note.

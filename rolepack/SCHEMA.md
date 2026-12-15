@@ -14,7 +14,7 @@ A pack has exactly these six top-level keys, and no other.
 | `role` | Who the agent is: its id, title, one job, what it never does, voice and audience |
 | `process` | The steps of the job, and where the steps came from |
 | `skills` | The skills that the steps use |
-| `agent` | How the agent wakes and what it may do |
+| `agent` | How the agent wakes, what it may do, and what it reads |
 | `always_on` | Scheduled work. Kept for later, empty in v0 |
 
 ## The shape
@@ -27,7 +27,7 @@ A pack has exactly these six top-level keys, and no other.
               "steps": [{"n": 1, "name": "...", "does": "...", "input": "...", "output": "...", "skill": "<skill name or null>"}]},
   "skills":  [{"name": "<skill name>", "description": "Use when ...", "steps": ["..."], "output": "...", "side_effects": false,
                "evals": {"should_trigger": ["...", "..."], "should_not_trigger": ["..."]}}],
-  "agent":   {"wake": "on demand", "tools": "read-and-advise", "env_requires": []},
+  "agent":   {"wake": "on demand", "tools": "read-and-advise", "env_requires": [{"source": "...", "steps": [1], "access": "paste"}]},
   "always_on": null
 }
 ```
@@ -49,7 +49,8 @@ A pack has exactly these six top-level keys, and no other.
 | `skills[].description` | at most 1024 characters, starts with `Use when ` or `Use for ` | The limit of the skill format, and it says when to use the skill |
 | `skills[].side_effects` | must be `false` in v0 | A v0 skill reads and advises only |
 | `skills[].evals` | `should_trigger` (2 or more) and `should_not_trigger` (1 or more), 3 to 5 in total | A few checks that the skill wakes when it should, and only then |
-| `agent` | `{"wake": "on demand", "tools": "read-and-advise", "env_requires": []}`. No other value is accepted in v0 | No terminal, keys, MCP servers, scripts or network in v0 |
+| `agent` | exactly `wake`, `tools` and `env_requires`. `wake` is `"on demand"` and `tools` is `"read-and-advise"`. No other value is accepted in v0 | No terminal, keys, MCP servers, scripts or network in v0 |
+| `agent.env_requires` | 0 to 5 items, each exactly `source`, `steps` and `access`. `source` is a plain name, one line, at most 60 characters, with no address, link or path. `steps` is a list of 1 or more step numbers that exist in `process.steps`. `access` is `read` or `paste` | It records what each step reads and whether the agent should read it itself later or the person pastes it in. It connects nothing: a tool that builds the agent must ask before it connects any source |
 | `always_on` | must be `null` in v0 | Scheduled work is a later layer. Nothing is switched on |
 | every string | no absolute machine path, no secret-shaped text, no `${`, no control character | A pack can be shared and rendered, so it must hold nothing private or executable |
 

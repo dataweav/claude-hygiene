@@ -11,7 +11,8 @@ Both prompts are judged by an AI. When you paste one into Claude, Claude does th
 | File | What it is |
 |---|---|
 | `SWEEP.md` | A prompt that looks for tasks you repeat and names the lightest thing that would help with each one. It prints a table in the chat. It writes no file. |
-| `INTERVIEW.md` | A prompt that asks you at most 6 questions about one role and drafts a `role-pack.json`. Before the pack, it can write a flow page, `role-flow.html`, that shows the plan as a picture. It writes each file only after you say yes. |
+| `INTERVIEW.md` | A prompt that asks you at most 7 questions about one job, starting from the last real time you did it, and drafts a `role-pack.json`. Before the pack, it writes a flow page, `role-flow.html`, that shows the plan as a picture, lists what each step reads, and tests the draft against your real output. It writes each file only after you say yes. |
+| `NEXT.md` | A prompt that takes your pack, its flow page and your notes from real use, and drafts the next version as new files, `role-pack.vN.json` and `role-flow.vN.html`. Every change must come from a note. It reads and writes each file only after you say yes, and it never changes the files you have. |
 | `SCHEMA.md` | The rules of `role-pack.json`, version 1. |
 | `examples/sample.role-pack.json` | A made-up pack that follows those rules. |
 | `examples/sample.role-flow.html` | The flow page of that made-up pack. Open it in a browser. |
@@ -19,9 +20,10 @@ Both prompts are judged by an AI. When you paste one into Claude, Claude does th
 ## How to use it
 
 1. Optional: paste the block from `SWEEP.md` into Claude Code, in the project folder you work in. Say yes or no to each source it asks about.
-2. In the same chat, paste the block from `INTERVIEW.md`. Answer its questions.
+2. In the same chat, paste the block from `INTERVIEW.md`. Have one real example of the job at hand, and what you produced that time. Answer its questions.
 3. Say yes to the flow page, open `role-flow.html` in a browser, and read the plan as a picture. To change a step, tell Claude the step number and what to change.
-4. Read the pack it shows you. Only if you say yes does it write `role-pack.json` in the current folder.
+4. Say which sources the agent should read itself later and which you will paste in, and let it try the plan on your real example. Read the pack it shows you. Only if you say yes does it write `role-pack.json` in the current folder.
+5. Later: use the pack on real work and write down what was wrong in `role-notes.md`. Then paste the block from `NEXT.md` to draft the next version.
 
 ## For people who work on this repo
 
@@ -32,4 +34,4 @@ The repo holds a Claude Code skill, `.claude/skills/flow-page/`. It loads when y
 - Claude reads only what you allow, and only on your machine. But what Claude reads is sent to the model provider as part of the chat, and it counts against your plan.
 - Your history files are plain text and can hold secrets. The sweep prompt tells Claude not to quote anything that looks like a key, and not to open settings files or `.env` files.
 - The `role-pack.json` and the `role-flow.html` you get are yours to keep or delete. Do not commit them to a shared repo: they describe how you work.
-- The pack is version 0: a first draft to improve, not a proven process. The prompt that drafts the next version from your notes is not built yet. See the end of `INTERVIEW.md`. Nothing here installs a skill or an agent, and nothing here turns on scheduled work.
+- The pack is version 0: a first draft to improve, not a proven process. `NEXT.md` drafts the next version from your notes. Nothing here installs a skill or an agent, and nothing here turns on scheduled work.

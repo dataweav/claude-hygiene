@@ -11,6 +11,7 @@ SAMPLE = FOLDER / "examples" / "sample.role-pack.json"
 
 TOP_KEYS = ["schema_version", "role", "process", "skills", "agent", "always_on"]
 V0_AGENT = {"wake": "on demand", "tools": "read-and-advise", "env_requires": []}
+SOURCE_KEYS = ["access", "source", "steps"]
 # Split into parts so that the push guard's secret grep does not flag this file itself.
 SECRET_SHAPED = re.compile("|".join([
     r"sk-[A-Za-z0-9]", "gh" + "p_", r"xox[abprs]-", r"AKIA[0-9A-Z]", "AI" + "za", "PRIVATE" + " KEY",
@@ -113,8 +114,28 @@ def pack_errors(pack):
             elif step["skill"] is not None and step["skill"] not in names:
                 errors.append("process.steps[].skill")
 
-    if pack["agent"] != V0_AGENT:
+    agent = pack["agent"]
+    if not isinstance(agent, dict) or sorted(agent) != sorted(V0_AGENT) or any(
+        agent[key] != V0_AGENT[key] for key in ("wake", "tools")
+    ):
         errors.append("agent")
+    else:
+        sources = agent["env_requires"]
+        numbers = {step.get("n") for step in steps} if isinstance(steps, list) else set()
+        if not isinstance(sources, list) or len(sources) > 5:
+            errors.append("agent.env_requires")
+            sources = []
+        for item in sources:
+            if not isinstance(item, dict) or sorted(item) != SOURCE_KEYS:
+                errors.append("agent.env_requires[] keys")
+                continue
+            name = item["source"]
+            if not isinstance(name, str) or not name or len(name) > 60 or "\n" in name or re.search(r"[/\\:@]", name):
+                errors.append("agent.env_requires[].source")
+            if not isinstance(item["steps"], list) or not item["steps"] or any(n not in numbers for n in item["steps"]):
+                errors.append("agent.env_requires[].steps")
+            if item["access"] not in ("read", "paste"):
+                errors.append("agent.env_requires[].access")
     if pack["always_on"] is not None:
         errors.append("always_on")
 
@@ -181,18 +202,24 @@ class InterviewPromptTest(unittest.TestCase):
     def setUp(self):
         self.block = flat(prompt("INTERVIEW.md"))
 
-    def test_it_asks_at_most_6_questions(self):
-        self.assertIn("Ask at most 6 questions in total.", self.block)
+    def test_it_asks_at_most_7_questions_from_a_real_case(self):
+        self.assertIn("Ask at most 7 questions in total, one at a time.", self.block)
         self.assertIn("ask only what is still unclear", self.block)
+        self.assertIn("Think of the last time you did it.", self.block)
+        self.assertIn("Build the steps from this real case, not from how the job should go.", self.block)
+        self.assertIn("Can you paste what you produced that time", self.block)
+        self.assertIn("If the job has never run", self.block)
+        self.assertIn("What would a good result look like?", self.block)
+        self.assertIn("Do not use the words command, skill, hook or MCP in a question to me.", self.block)
 
     def test_it_confirms_before_writing_and_never_overwrites(self):
         self.assertIn("Write the flow page only after my yes to the flow page question.", self.block)
         self.assertIn("Write the pack only after my yes to the pack question.", self.block)
         self.assertIn("Never overwrite a file.", self.block)
         self.assertIn("was in the current folder before this chat, do not touch it", self.block)
-        early = self.block[:self.block.index("Ask at most 6 questions in total.")]
+        early = self.block[:self.block.index("Ask at most 7 questions in total")]
         self.assertIn("If role-pack.json is there, tell me and stop.", early)
-        self.assertIn("If role-flow.html is there, tell me, write no flow page", early)
+        self.assertIn("If role-flow.html is there, tell me and stop.", early)
         self.assertIn("Never write inside .claude/ or ~/.claude/.", self.block)
         self.assertIn("Write only these two new files, in the current folder.", self.block)
         self.assertIn("Do not open any file to do this.", self.block)
@@ -204,18 +231,31 @@ class InterviewPromptTest(unittest.TestCase):
 
     def test_it_offers_the_flow_page_before_the_pack_and_only_after_a_yes(self):
         ask = self.block.index("Shall I write the flow page to role-flow.html")
-        self.assertLess(self.block.index("The plan (question 5)."), ask)
-        self.assertLess(ask, self.block.index("The pack (question 6)."))
+        self.assertLess(self.block.index("The flow page. After question 6"), ask)
+        self.assertLess(ask, self.block.index("The sources. After I confirm the picture"))
+        self.assertLess(self.block.index("The sources. After I confirm the picture"), self.block.index("The pack. Print"))
         self.assertIn("each only after my yes", self.block)
-        self.assertIn("If I say no, go on with the table only.", self.block)
-        self.assertIn("a change round is not a new question", self.block)
+        self.assertIn("If I say no, show the plan as a table", self.block)
+        self.assertIn("A change round is not a new question.", self.block)
         self.assertIn("must match the plan I confirmed", self.block)
+
+    def test_it_tests_the_draft_on_the_real_case_before_writing(self):
+        test = self.block.index("Shall I try this plan on the real case you gave me?")
+        self.assertLess(self.block.index("Print the whole role-pack.json"), test)
+        self.assertLess(test, self.block.index("Shall I write this to role-pack.json"))
+        self.assertIn("using only what is in this chat", self.block)
+        self.assertIn("A test round is not a new question.", self.block)
+
+    def test_the_sources_step_connects_nothing(self):
+        self.assertIn("This pack does not connect anything.", self.block)
+        self.assertIn("Write no address, link, key, account or path, only the plain name.", self.block)
+        self.assertIn("Do not install, connect or turn on anything.", self.block)
 
     def test_the_flow_page_loads_nothing_and_names_its_parts(self):
         self.assertIn("works with no network", self.block)
         self.assertIn("no script and no link to a font, an image or any other file", self.block)
         self.assertIn("Put on it only what is in the plan and in my answers.", self.block)
-        for part in ('"You"', '"Automated"', '"What it reads"', '"What it never does"',
+        for part in ('"You"', '"Automated"', '"What it reads"', '"What it never does"', '"New"',
                      '"What it needs"', '"After version 0"', '"Output"'):
             self.assertIn(part, self.block)
         self.assertIn("in the pack or on the flow page", self.block)
@@ -226,7 +266,7 @@ class InterviewPromptTest(unittest.TestCase):
         self.assertIn("A box takes the height of its own text.", self.block)
 
     def test_it_lists_the_types_it_does_not_create(self):
-        self.assertIn("This pack will not create MCP servers, hooks, scripts or scheduled jobs.", self.block)
+        self.assertIn("It will not create MCP servers, hooks, scripts or scheduled jobs.", self.block)
         self.assertIn("Create no skill, no agent and no settings file.", self.block)
         self.assertIn("always_on is null. Do not add scheduled work.", self.block)
 
@@ -240,7 +280,9 @@ class InterviewPromptTest(unittest.TestCase):
         skeleton = json.loads(found[0])
         self.assertEqual(list(skeleton), TOP_KEYS)
         self.assertEqual(skeleton["schema_version"], 1)
-        self.assertEqual(skeleton["agent"], V0_AGENT)
+        self.assertEqual(sorted(skeleton["agent"]), sorted(V0_AGENT))
+        self.assertEqual(skeleton["agent"]["tools"], "read-and-advise")
+        self.assertEqual(sorted(skeleton["agent"]["env_requires"][0]), SOURCE_KEYS)
         self.assertIsNone(skeleton["always_on"])
 
 
@@ -262,6 +304,12 @@ class SchemaAndSampleTest(unittest.TestCase):
         pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
         self.assertEqual(pack_errors(pack), [])
 
+    def test_the_limits_accept_named_sources(self):
+        pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
+        pack["agent"]["env_requires"] = [{"source": "Help desk", "steps": [1], "access": "paste"},
+                                         {"source": "Team chat", "steps": [5], "access": "read"}]
+        self.assertEqual(pack_errors(pack), [])
+
     def test_the_limits_refuse_a_pack_that_breaks_them(self):
         good = json.loads(SAMPLE.read_text(encoding="utf-8"))
         breaks = {
@@ -276,6 +324,10 @@ class SchemaAndSampleTest(unittest.TestCase):
             "skills[].side_effects": lambda p: p["skills"][0].update(side_effects=True),
             "skills[].evals": lambda p: p["skills"][0]["evals"].update(should_not_trigger=[]),
             "agent": lambda p: p["agent"].update(tools="terminal"),
+            "agent.env_requires": lambda p: p["agent"].update(env_requires=[{"source": "x", "steps": [1], "access": "read"}] * 6),
+            "agent.env_requires[].source": lambda p: p["agent"].update(env_requires=[{"source": "https://chat.example", "steps": [1], "access": "read"}]),
+            "agent.env_requires[].steps": lambda p: p["agent"].update(env_requires=[{"source": "Team chat", "steps": [42], "access": "read"}]),
+            "agent.env_requires[].access": lambda p: p["agent"].update(env_requires=[{"source": "Team chat", "steps": [1], "access": "write"}]),
             "always_on": lambda p: p.update(always_on={"schedule": "daily"}),
             "string": lambda p: p["role"].update(audience="See /etc/team"),
         }
