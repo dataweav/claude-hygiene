@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "role": {
     "id": "support-lead",
     "title": "Support lead for a small software team",
@@ -65,6 +65,12 @@
       }
     }
   ],
-  "agent": {"wake": "on demand", "tools": "read-and-advise", "env_requires": []},
-  "always_on": null
+  "agent": {"wake": "on demand and scheduled", "tools": "read-and-advise", "env_requires": []},
+  "always_on": {
+    "routines": [
+      {"name": "weekly-summary", "kind": "fixed-time", "days": ["mon"], "times": ["09:00"], "every_minutes": null,
+       "hours": null, "timezone": "America/Toronto", "steps": [2, 3, 4], "prepare": "Help desk export", "check": null,
+       "report_to": "inbox"}
+    ]
+  }
 }

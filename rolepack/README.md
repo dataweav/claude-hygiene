@@ -13,7 +13,7 @@ Both prompts are judged by an AI. When you paste one into Claude, Claude does th
 | `SWEEP.md` | A prompt that looks for tasks you repeat and names the lightest thing that would help with each one. It prints a table in the chat. It writes no file. |
 | `INTERVIEW.md` | A prompt that asks you at most 7 questions about one job, starting from the last real time you did it, and drafts a `role-pack.json`. Before the pack, it writes a flow page, `role-flow.html`, that shows the plan as a picture, lists what each step reads, and tests the draft against your real output. It writes each file only after you say yes. |
 | `NEXT.md` | A prompt that takes your pack, its flow page and your notes from real use, and drafts the next version as new files, `role-pack.vN.json` and `role-flow.vN.html`. Every change must come from a note. It reads and writes each file only after you say yes, and it never changes the files you have. |
-| `SCHEMA.md` | The rules of `role-pack.json`, version 1. |
+| `SCHEMA.md` | The rules of `role-pack.json`, schema version 2. Version 2 adds routines: work the agent may run on its own on a schedule, which a tool that builds the agent creates switched off. |
 | `examples/sample.role-pack.json` | A made-up pack that follows those rules. |
 | `examples/sample.role-flow.html` | The flow page of that made-up pack. Open it in a browser. |
 

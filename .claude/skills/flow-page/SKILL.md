@@ -32,7 +32,7 @@ The style reference is `rolepack/examples/sample.role-flow.html`. Copy its `<sty
 - If a step produces something the person keeps, mark it with a small dark chip that names it.
 - "What it reads" holds one gray box for each thing that no earlier step produces, in the column of the first step that uses it.
 - After the flow, in this order: "What it never does", "What it needs", "After version 0", and the line that tells the person how to ask for a change.
-- "What it needs" lists `agent.env_requires`: one line per source, with the step numbers that use it and "reads it" (`access: read`) or "you paste it in" (`access: paste`). If that list is empty, write "Nothing to connect yet. The agent reads only what you give it in the chat."
+- "What it needs" lists `agent.env_requires`: one line per source, with the step numbers that use it and "reads it" (`access: read`) or "you paste it in" (`access: paste`). If that list is empty, write "Nothing to connect yet. The agent reads only what you give it in the chat." Then, for each routine in `always_on.routines`, one line that starts with "When it runs:" and says the days and times (or how often it checks, between which hours, and for what), the time zone, the steps it runs and its data refresh (`prepare`), and that the result goes to the inbox with nothing saved or sent.
 
 ## Reading and accessibility rules
 

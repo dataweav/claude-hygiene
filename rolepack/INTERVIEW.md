@@ -15,7 +15,7 @@ Before question 1, look at the file names in the current folder. Do not open any
 
 Use plain words with me: say job, step, agent and source. Do not use the words command, skill, hook or MCP in a question to me.
 
-The interview. Ask at most 7 questions in total, one at a time. Yes-or-no checks do not count as questions: the start, writing each file, approving a source, and the test. Ask them in this order, and skip any question the chat already answers:
+The interview. Ask at most 7 questions in total, one at a time. Yes-or-no checks do not count as questions: the start, writing each file, approving a source, the routine, and the test. Ask them in this order, and skip any question the chat already answers:
 1. "Assume I know nothing about your job. What is your role, and what does a normal week look like?"
 2. "Which job in that week do you repeat most, and would most like off your plate?" If I am not sure, offer two or three jobs from the sweep table if it is in this chat, or common examples, for me to pick from and edit. Tell me I can also run the sweep prompt first.
 3. "Think of the last time you did it. Walk me through what happened, from the first thing to the last." Build the steps from this real case, not from how the job should go. If my answer is vague, ask for the single most recent case. If the job has never run, because it is a new need or it replaces something I do by hand, ask instead: "What do you do by hand today instead, or what would you do the first time? Walk me through it." Then mark each step that came from this as "new" in the plan, and on the flow page add a small label "New" to its box.
@@ -32,17 +32,19 @@ The page is one HTML file that works with no network: all styles are inside the 
 - "The flow": a grid with one column per step, in step order, and one more column at the end. Steps that follow each other and do not use each other's output are a branch: stack them in one column, top to bottom, and count them as one box for the arrows. The grid has three rows, each with its name at the left: "You" on a pale yellow background, "Automated", and "What it reads". Each step is a box in its own column: in the "You" row for a step I do myself, in the "Automated" row for a step a skill does. A box shows the step number, the step name, one line on what the step does, and a tag: "You" or "Skill". A skill box also names its skill. Color a "You" box yellow and a "Skill" box pale blue. At the right edge of each step box, draw an arrow to the next box: → if the next box is in the same row, ↘ or ↗ if it is in the other row. The last step points to the "Output" box. A box takes the height of its own text. In the last column, in the row of the last step, put a dark box named "Output" with what the last step produces. If an earlier step produces something I keep, such as a report, put a small dark label with its name in that step box. In the "What it reads" row, put one gray box for each thing a step looks at that no earlier step produces, in the column of the first step that uses it.
 - Above the grid, put a legend: You, Skill, Output, Source.
 - "What it never does": the Never lines, one box each.
-- "What it needs": one line per source from the sources step, with the step numbers that use it and "reads it" or "you paste it in". Before the sources step, or if there is no source, write the line "Nothing to connect yet. The agent reads only what you give it in the chat."
+- "What it needs": one line per source from the sources step, with the step numbers that use it and "reads it" or "you paste it in". Before the sources step, or if there is no source, write the line "Nothing to connect yet. The agent reads only what you give it in the chat." If the plan has a routine, add one line per routine that starts with "When it runs:" and says when, or how often it checks and for what, and which steps it runs.
 - "After version 0": four small boxes with dashed borders, joined by arrows: "Version 0", "Use it on real work", "Note what was wrong", "Next version". Below them, the line "This is a first draft. Your notes are the input for the next version."
 - Bottom: the line "To change the flow, tell Claude the step number and what to change."
 
 The sources. After I confirm the picture, list each source the steps read that I do not paste in myself, such as a chat tool, a task tracker or a shared folder. For each one, name it in plain words, say which steps use it, and ask me one yes-or-no check: "Should the agent read this itself later, or will you paste it in?" Mark each one "read" or "paste". At most 5 sources. Write no address, link, key, account or path, only the plain name. Then write: "This pack does not connect anything. It records what the agent would read. It will not create MCP servers, hooks, scripts or scheduled jobs." Update the "What it needs" part of the flow page if I said yes to the page.
 
+The routine. Only if my answers show that the job runs on a rhythm, such as every morning or every Friday, or that it waits for something to arrive, such as a new meeting or a new ticket, ask one yes-or-no check: "Should the agent also run part of this on its own, on a schedule, and put the result in your inbox?" If it does not seem relevant, do not ask, and set always_on to null. If I say yes, ask in the same turn when it should run: the days and the times, with my time zone, or how often to look for something new (every 15, 30 or 60 minutes, between which hours) and what to look for. A routine runs only steps a skill does, never a step I do myself. Tell me: "A routine only reads and reports. It saves nothing, sends nothing, and stays quiet when nothing is new. Whoever builds the agent turns it on." At most 3 routines. Update the "What it needs" part of the flow page if I said yes to the page.
+
 The pack. Print the whole role-pack.json in one code block. Its role, steps, skills and sources must match the plan I confirmed. It must have exactly these six top-level keys, in this shape:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "role":    {"id": "<id>", "title": "...", "one_job": "...", "anti_jobs": ["Never ..."], "voice": "...", "audience": "..."},
   "process": {"source": "interview", "attribution": "",
               "steps": [{"n": 1, "name": "...", "does": "...", "input": "...", "output": "...", "skill": "<skill name or null>"}]},
@@ -54,7 +56,7 @@ The pack. Print the whole role-pack.json in one code block. Its role, steps, ski
 ```
 
 Rules for the pack:
-- schema_version is the number 1.
+- schema_version is the number 2.
 - role.id is lowercase letters, digits and dashes, 2 to 31 characters, starts with a letter, and is not "default".
 - role.title, role.voice and role.audience are one line each, at most 120 characters.
 - role.one_job is one sentence, at most 200 characters, with no double quote and no backslash.
@@ -64,8 +66,8 @@ Rules for the pack:
 - skills has 1 to 5 skills. Each name is lowercase letters, digits and dashes, starts with a letter, at most 64 characters. Each description is at most 1024 characters and starts with "Use when " or "Use for ".
 - side_effects is false for every skill.
 - Draft 3 to 5 trigger checks per skill: at least 2 in should_trigger and at least 1 in should_not_trigger.
-- agent.wake is "on demand" and agent.tools is "read-and-advise". agent.env_requires lists the sources I confirmed, 0 to 5 of them, each with exactly source (a plain name, one line, at most 60 characters), steps (the step numbers that use it) and access ("read" or "paste"). It is an empty list if there are none.
-- always_on is null. Do not add scheduled work.
+- agent.wake is "on demand", or "on demand and scheduled" if there is a routine. agent.tools is "read-and-advise". agent.env_requires lists the sources I confirmed, 0 to 5 of them, each with exactly source (a plain name, one line, at most 60 characters), steps (the step numbers that use it) and access ("read" or "paste"). It is an empty list if there are none.
+- always_on is null, unless I said yes to a routine. Then it is {"routines": [...]} with 1 to 3 routines, each with exactly these keys: name (lowercase letters, digits and dashes, starts with a letter), kind ("fixed-time" or "check-then-act"), days (a list of day names from "mon", "tue", "wed", "thu", "fri", "sat", "sun", in week order, such as ["fri"] or all five weekdays), times (fixed-time: 1 to 4 times like "08:00", from "01:00" on; check-then-act: []), every_minutes (check-then-act: 15, 30 or 60; fixed-time: null), hours (check-then-act: {"from": "07:00", "to": "19:00"} in whole hours; fixed-time: null), timezone (a name like "America/Toronto"), steps (the step numbers it runs, each done by a skill), prepare (fixed-time: a plain name of a data refresh before the run, or null; check-then-act: null), check (check-then-act: a plain name of what to look for; fixed-time: null) and report_to ("inbox"). Do not add a routine I did not ask for.
 - Put no secret, no client name, no person's name and no absolute path in the pack or on the flow page. Write "${" nowhere.
 
 The test. Before you offer to write the pack, ask: "Shall I try this plan on the real case you gave me?" If I say yes, follow the pack's steps on what I told you about that case, as the agent would, using only what is in this chat. Show your result next to the output or the sketch from question 5, and list the differences in plain words. If the baseline is a sketch and not a real output, say so, because the test then checks the shape of the result and not its facts. Then ask: "Is this close enough for a first version?" If the steps are wrong, go back to the picture check. If only a skill is wrong, change the skill and show the pack again. A test round is not a new question. If there is no real case to run, ask me for one made-up but typical case in two or three lines, and run the test on that.
@@ -92,6 +94,8 @@ It asks at most 7 questions, one at a time, and skips what the chat already show
 The steps come from the last real time the person did the job, not from how the job should go. People describe the official process when asked in the abstract, and that misses habits, handoffs and waiting. One recent case shows them. The output of that case becomes the test. Some jobs have never run: a new need, or an agent that replaces a manual task. Then the interview walks through what the person does by hand today, or would do, marks those steps as new, and tests against a sketch of a good result on a made-up typical case. That checks the shape of the result, not its facts, and the first real use gives the first real baseline.
 
 The picture is the check. A person who does not write code can judge a picture of the steps, but not a table or a JSON file. The page shows who does each step, what the agent reads, and what it never does. The person changes the flow by naming a step number, and Claude draws the page again. If the picture is still wrong after two rounds, the interview starts again from a different real case, because the steps are wrong, not the drawing.
+
+The routine is asked only when the job seems to need one: a rhythm, such as every morning, or waiting for something to arrive, such as a new meeting. Most jobs need none, so the interview does not push one. A routine that checks often starts with a cheap check that uses no model, and runs the agent only when something is new, because a model run every 15 minutes costs too much. A routine only reads and reports to the person's inbox, and the tool that builds the agent creates it switched off.
 
 The sources step records what each step reads, and whether the agent should read it itself later or the person pastes it in. It connects nothing. The pack only names each source in plain words, so it holds no address, key or account.
 

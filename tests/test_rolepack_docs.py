@@ -12,6 +12,9 @@ SAMPLE = FOLDER / "examples" / "sample.role-pack.json"
 TOP_KEYS = ["schema_version", "role", "process", "skills", "agent", "always_on"]
 V0_AGENT = {"wake": "on demand", "tools": "read-and-advise", "env_requires": []}
 SOURCE_KEYS = ["access", "source", "steps"]
+ROUTINE_KEYS = sorted(["name", "kind", "days", "times", "every_minutes", "hours", "timezone", "steps", "prepare",
+                       "check", "report_to"])
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 # Split into parts so that the push guard's secret grep does not flag this file itself.
 SECRET_SHAPED = re.compile("|".join([
     r"sk-[A-Za-z0-9]", "gh" + "p_", r"xox[abprs]-", r"AKIA[0-9A-Z]", "AI" + "za", "PRIVATE" + " KEY",
@@ -49,13 +52,78 @@ def strings(value):
             yield from strings(item)
 
 
+def plain_name(value):
+    return isinstance(value, str) and value and len(value) <= 60 and "\n" not in value and not re.search(r"[/\\:@]", value)
+
+
+def routine_errors(always_on, steps):
+    """The rules of always_on, as SCHEMA.md writes them. steps: the pack's process steps."""
+    if always_on is None:
+        return []
+    if not isinstance(always_on, dict) or sorted(always_on) != ["routines"]:
+        return ["always_on"]
+    routines = always_on["routines"]
+    if not isinstance(routines, list) or not 1 <= len(routines) <= 3:
+        return ["always_on.routines"]
+    by_skill = {s.get("n"): s.get("skill") for s in steps} if isinstance(steps, list) else {}
+    errors, names = [], []
+    for r in routines:
+        if not isinstance(r, dict) or sorted(r) != ROUTINE_KEYS:
+            errors.append("always_on.routines[] keys")
+            continue
+        if not isinstance(r["name"], str) or not re.fullmatch(r"[a-z][a-z0-9-]{1,40}", r["name"]) or r["name"] in names:
+            errors.append("always_on.routines[].name")
+        names.append(r["name"])
+        days = r["days"]
+        if not isinstance(days, list) or not days or any(d not in DAYS for d in days) or days != sorted(set(days), key=DAYS.index):
+            errors.append("always_on.routines[].days")
+        if not isinstance(r["timezone"], str) or not re.fullmatch(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+){1,2}|UTC", r["timezone"]):
+            errors.append("always_on.routines[].timezone")
+        if not isinstance(r["steps"], list) or not r["steps"] or r["steps"] != sorted(set(r["steps"])) or any(
+            not by_skill.get(n) for n in r["steps"]
+        ):
+            errors.append("always_on.routines[].steps")
+        if r["report_to"] != "inbox":
+            errors.append("always_on.routines[].report_to")
+        times = r["times"]
+        if r["kind"] == "fixed-time":
+            if not isinstance(times, list) or not 1 <= len(times) <= 4 or len(set(times)) != len(times) or any(
+                not isinstance(t, str) or not re.fullmatch(r"(0[1-9]|1\d|2[0-3]):[0-5]\d", t) for t in times
+            ):
+                errors.append("always_on.routines[].times")
+            if r["every_minutes"] is not None or r["hours"] is not None or r["check"] is not None:
+                errors.append("always_on.routines[].kind")
+            if r["prepare"] is not None and not plain_name(r["prepare"]):
+                errors.append("always_on.routines[].prepare")
+        elif r["kind"] == "check-then-act":
+            if times != []:
+                errors.append("always_on.routines[].times")
+            if r["every_minutes"] not in (15, 30, 60) or isinstance(r["every_minutes"], bool):
+                errors.append("always_on.routines[].every_minutes")
+            hours = r["hours"]
+            if not isinstance(hours, dict) or sorted(hours) != ["from", "to"] or any(
+                not isinstance(hours[k], str) or not re.fullmatch(r"([01]\d|2[0-3]):00", hours[k]) for k in hours
+            ) or hours["from"] >= hours["to"]:
+                errors.append("always_on.routines[].hours")
+            if r["prepare"] is not None:
+                errors.append("always_on.routines[].prepare")
+            if not plain_name(r["check"]):
+                errors.append("always_on.routines[].check")
+        else:
+            errors.append("always_on.routines[].kind")
+    return errors
+
+
 def pack_errors(pack):
-    """The v0 rules of role-pack.json, as SCHEMA.md writes them."""
+    """The rules of role-pack.json, as SCHEMA.md writes them."""
     errors = []
     if not isinstance(pack, dict) or sorted(pack) != sorted(TOP_KEYS):
         return ["top-level keys"]
-    if pack["schema_version"] != 1 or isinstance(pack["schema_version"], bool):
+    if pack["schema_version"] not in (1, 2) or isinstance(pack["schema_version"], bool):
         errors.append("schema_version")
+    elif pack["schema_version"] == 1 and pack["always_on"] is not None:
+        errors.append("schema_version: 1 has no routines")
+    wake = "on demand" if pack["always_on"] is None else "on demand and scheduled"
 
     role = pack["role"]
     if not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", role.get("id", "")) or role["id"] == "default":
@@ -115,8 +183,8 @@ def pack_errors(pack):
                 errors.append("process.steps[].skill")
 
     agent = pack["agent"]
-    if not isinstance(agent, dict) or sorted(agent) != sorted(V0_AGENT) or any(
-        agent[key] != V0_AGENT[key] for key in ("wake", "tools")
+    if not isinstance(agent, dict) or sorted(agent) != sorted(V0_AGENT) or agent["tools"] != "read-and-advise" or (
+        agent["wake"] != wake
     ):
         errors.append("agent")
     else:
@@ -130,14 +198,13 @@ def pack_errors(pack):
                 errors.append("agent.env_requires[] keys")
                 continue
             name = item["source"]
-            if not isinstance(name, str) or not name or len(name) > 60 or "\n" in name or re.search(r"[/\\:@]", name):
+            if not plain_name(name):
                 errors.append("agent.env_requires[].source")
             if not isinstance(item["steps"], list) or not item["steps"] or any(n not in numbers for n in item["steps"]):
                 errors.append("agent.env_requires[].steps")
             if item["access"] not in ("read", "paste"):
                 errors.append("agent.env_requires[].access")
-    if pack["always_on"] is not None:
-        errors.append("always_on")
+    errors += routine_errors(pack["always_on"], steps)
 
     for value in strings(pack):
         if SECRET_SHAPED.search(value) or ABSOLUTE_PATH.search(value) or "${" in value:
@@ -268,7 +335,18 @@ class InterviewPromptTest(unittest.TestCase):
     def test_it_lists_the_types_it_does_not_create(self):
         self.assertIn("It will not create MCP servers, hooks, scripts or scheduled jobs.", self.block)
         self.assertIn("Create no skill, no agent and no settings file.", self.block)
-        self.assertIn("always_on is null. Do not add scheduled work.", self.block)
+        self.assertIn("always_on is null, unless I said yes to a routine.", self.block)
+        self.assertIn("Do not add a routine I did not ask for.", self.block)
+
+    def test_it_asks_about_a_routine_only_when_the_job_seems_to_need_one(self):
+        self.assertIn("Only if my answers show that the job runs on a rhythm", self.block)
+        self.assertIn("If it does not seem relevant, do not ask, and set always_on to null.", self.block)
+        self.assertIn("A routine runs only steps a skill does, never a step I do myself.", self.block)
+        self.assertIn("A routine only reads and reports. It saves nothing, sends nothing", self.block)
+        self.assertLess(self.block.index("The sources. After I confirm the picture"),
+                        self.block.index("The routine. Only if"))
+        self.assertLess(self.block.index("The routine. Only if"), self.block.index("The pack. Print"))
+        self.assertIn('"When it runs:"', self.block)
 
     def test_it_says_the_file_is_private_and_a_first_draft(self):
         self.assertIn("Do not commit them to a shared repo.", self.block)
@@ -279,7 +357,7 @@ class InterviewPromptTest(unittest.TestCase):
         self.assertEqual(len(found), 1)
         skeleton = json.loads(found[0])
         self.assertEqual(list(skeleton), TOP_KEYS)
-        self.assertEqual(skeleton["schema_version"], 1)
+        self.assertEqual(skeleton["schema_version"], 2)
         self.assertEqual(sorted(skeleton["agent"]), sorted(V0_AGENT))
         self.assertEqual(skeleton["agent"]["tools"], "read-and-advise")
         self.assertEqual(sorted(skeleton["agent"]["env_requires"][0]), SOURCE_KEYS)
@@ -295,14 +373,34 @@ class SchemaAndSampleTest(unittest.TestCase):
     def test_the_schema_table_lists_the_six_keys(self):
         self.assertEqual(self.schema_top_keys(), TOP_KEYS)
 
-    def test_the_sample_is_json_with_version_1_and_the_keys_of_the_schema_table(self):
+    def test_the_sample_is_json_with_version_2_and_the_keys_of_the_schema_table(self):
         pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
-        self.assertEqual(pack["schema_version"], 1)
+        self.assertEqual(pack["schema_version"], 2)
         self.assertEqual(sorted(pack), sorted(self.schema_top_keys()))
 
-    def test_the_sample_obeys_the_v0_limits(self):
+    def test_the_sample_obeys_the_limits(self):
         pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
         self.assertEqual(pack_errors(pack), [])
+
+    def test_a_schema_1_pack_with_no_routine_is_still_valid(self):
+        pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
+        pack.update(schema_version=1, always_on=None)
+        pack["agent"]["wake"] = "on demand"
+        self.assertEqual(pack_errors(pack), [])
+
+    def test_the_limits_accept_a_check_then_act_routine(self):
+        pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
+        pack["always_on"]["routines"].append({
+            "name": "new-ticket-check", "kind": "check-then-act", "days": ["mon", "tue", "wed", "thu", "fri"],
+            "times": [], "every_minutes": 15, "hours": {"from": "07:00", "to": "19:00"},
+            "timezone": "America/Toronto", "steps": [2], "prepare": None, "check": "New tickets", "report_to": "inbox"})
+        self.assertEqual(pack_errors(pack), [])
+
+    def test_the_schema_example_routines_follow_the_rules(self):
+        found = re.findall(r"^```json\n(.*?)^```$", read("SCHEMA.md"), flags=re.M | re.S)
+        always_on = json.loads(found[-1])
+        steps = [{"n": n, "skill": "a-skill"} for n in range(1, 5)]
+        self.assertEqual(routine_errors(always_on, steps), [])
 
     def test_the_limits_accept_named_sources(self):
         pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
@@ -313,7 +411,8 @@ class SchemaAndSampleTest(unittest.TestCase):
     def test_the_limits_refuse_a_pack_that_breaks_them(self):
         good = json.loads(SAMPLE.read_text(encoding="utf-8"))
         breaks = {
-            "schema_version": lambda p: p.update(schema_version=2),
+            "schema_version": lambda p: p.update(schema_version=3),
+            "schema_version: 1 has no routines": lambda p: p.update(schema_version=1),
             "role.id": lambda p: p["role"].update(id="default"),
             "role.one_job": lambda p: p["role"].update(one_job='Say "hi"'),
             "role.anti_jobs": lambda p: p["role"].update(anti_jobs=["Always reply."]),
@@ -324,18 +423,37 @@ class SchemaAndSampleTest(unittest.TestCase):
             "skills[].side_effects": lambda p: p["skills"][0].update(side_effects=True),
             "skills[].evals": lambda p: p["skills"][0]["evals"].update(should_not_trigger=[]),
             "agent": lambda p: p["agent"].update(tools="terminal"),
+            "agent ": lambda p: p["agent"].update(wake="on demand"),
             "agent.env_requires": lambda p: p["agent"].update(env_requires=[{"source": "x", "steps": [1], "access": "read"}] * 6),
             "agent.env_requires[].source": lambda p: p["agent"].update(env_requires=[{"source": "https://chat.example", "steps": [1], "access": "read"}]),
             "agent.env_requires[].steps": lambda p: p["agent"].update(env_requires=[{"source": "Team chat", "steps": [42], "access": "read"}]),
             "agent.env_requires[].access": lambda p: p["agent"].update(env_requires=[{"source": "Team chat", "steps": [1], "access": "write"}]),
             "always_on": lambda p: p.update(always_on={"schedule": "daily"}),
+            "always_on.routines": lambda p: p["always_on"].update(routines=[]),
+            "always_on.routines[].name": lambda p: p["always_on"]["routines"][0].update(name="Weekly Summary"),
+            "always_on.routines[].kind": lambda p: p["always_on"]["routines"][0].update(kind="always"),
+            "always_on.routines[].days": lambda p: p["always_on"]["routines"][0].update(days=["fri", "mon"]),
+            "always_on.routines[].times": lambda p: p["always_on"]["routines"][0].update(times=["00:30"]),
+            "always_on.routines[].timezone": lambda p: p["always_on"]["routines"][0].update(timezone="EST 5"),
+            "always_on.routines[].steps": lambda p: p["always_on"]["routines"][0].update(steps=[1, 2]),
+            "always_on.routines[].prepare": lambda p: p["always_on"]["routines"][0].update(prepare="https://desk.example"),
+            "always_on.routines[].report_to": lambda p: p["always_on"]["routines"][0].update(report_to="team chat"),
+            "always_on.routines[].every_minutes": lambda p: p["always_on"].update(routines=[dict(
+                p["always_on"]["routines"][0], kind="check-then-act", times=[], every_minutes=5,
+                hours={"from": "07:00", "to": "19:00"}, prepare=None, check="New tickets")]),
+            "always_on.routines[].hours": lambda p: p["always_on"].update(routines=[dict(
+                p["always_on"]["routines"][0], kind="check-then-act", times=[], every_minutes=15,
+                hours={"from": "19:00", "to": "07:00"}, prepare=None, check="New tickets")]),
+            "always_on.routines[].check": lambda p: p["always_on"].update(routines=[dict(
+                p["always_on"]["routines"][0], kind="check-then-act", times=[], every_minutes=15,
+                hours={"from": "07:00", "to": "19:00"}, prepare=None, check=None)]),
             "string": lambda p: p["role"].update(audience="See /etc/team"),
         }
         for rule, change in breaks.items():
             pack = copy.deepcopy(good)
             change(pack)
             with self.subTest(rule=rule):
-                self.assertTrue([e for e in pack_errors(pack) if e.startswith(rule)], pack_errors(pack))
+                self.assertTrue([e for e in pack_errors(pack) if e.startswith(rule.strip())], pack_errors(pack))
         extra = copy.deepcopy(good)
         extra["cron"] = []
         self.assertEqual(pack_errors(extra), ["top-level keys"])
