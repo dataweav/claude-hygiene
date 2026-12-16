@@ -1,0 +1,13 @@
+{
+  "session_id": "sess-0001",
+  "transcript_path": "/tmp/CANARY_PATH/transcript.jsonl",
+  "cwd": "/tmp/CANARY_PATH/proj",
+  "permission_mode": "default",
+  "hook_event_name": "UserPromptExpansion",
+  "scratchpad_dir": "/tmp/CANARY_PATH/scratch",
+  "expansion_type": "slash_command",
+  "command_name": "my-plugin:example-skill",
+  "command_args": "CANARY_ARGS",
+  "command_source": "plugin",
+  "prompt": "/my-plugin:example-skill CANARY_ARGS CANARY_PROMPT"
+}

@@ -1,0 +1,10 @@
+{
+  "session_id": "sess-0001",
+  "transcript_path": "/tmp/CANARY_PATH/transcript.jsonl",
+  "cwd": "/tmp/CANARY_PATH/proj",
+  "permission_mode": "default",
+  "hook_event_name": "SessionStart",
+  "scratchpad_dir": "/tmp/CANARY_PATH/scratch",
+  "source": "resume",
+  "model": "claude-sonnet-4-6"
+}

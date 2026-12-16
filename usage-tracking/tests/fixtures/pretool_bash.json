@@ -1,0 +1,14 @@
+{
+  "session_id": "sess-0001",
+  "transcript_path": "/tmp/CANARY_PATH/transcript.jsonl",
+  "cwd": "/tmp/CANARY_PATH/proj",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "scratchpad_dir": "/tmp/CANARY_PATH/scratch",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "echo CANARY_ARGS",
+    "description": "CANARY_PROMPT"
+  },
+  "tool_use_id": "toolu_CANARY_ID"
+}

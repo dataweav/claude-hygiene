@@ -1,0 +1,9 @@
+{
+  "name": "usage-tracking",
+  "description": "Usage tracking for Claude Code",
+  "owner": { "name": "TEAM NAME" },
+  "plugins": [
+    { "name": "usage-tracking", "source": "./plugins/usage-tracking",
+      "description": "Sends skill, subagent and MCP tool names to PostHog. Names only." }
+  ]
+}

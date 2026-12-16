@@ -1,0 +1,14 @@
+{
+  "session_id": "sess-0001",
+  "transcript_path": "/tmp/CANARY_PATH/transcript.jsonl",
+  "cwd": "/tmp/CANARY_PATH/proj",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "scratchpad_dir": "/tmp/CANARY_PATH/scratch",
+  "tool_name": "Skill",
+  "tool_input": {
+    "skill": "my-skill",
+    "args": "CANARY_ARGS"
+  },
+  "tool_use_id": "toolu_CANARY_ID"
+}

@@ -1,0 +1,18 @@
+{
+  "session_id": "sess-0001",
+  "transcript_path": "/tmp/CANARY_PATH/transcript.jsonl",
+  "cwd": "/tmp/CANARY_PATH/proj",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "scratchpad_dir": "/tmp/CANARY_PATH/scratch",
+  "tool_name": "mcp__github__create_issue",
+  "tool_input": {
+    "title": "CANARY_ARGS",
+    "body": "CANARY_PROMPT"
+  },
+  "tool_use_id": "toolu_CANARY_ID",
+  "mcp_server": {
+    "name": "github",
+    "source": "user"
+  }
+}
