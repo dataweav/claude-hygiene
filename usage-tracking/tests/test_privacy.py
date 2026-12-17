@@ -16,7 +16,7 @@ class Privacy(unittest.TestCase):
         parts = [out]
         parts += [r["raw"].decode() for r in sb.requests]
         for f in sb.all_files():
-            if os.path.basename(f) != "notice.json":
+            if os.path.basename(f) not in ("notice.json", "config.json"):  # config.json holds the canary email by design
                 with open(f, errors="replace") as fh:
                     parts.append(fh.read())
         return "\n".join(parts)
@@ -84,10 +84,11 @@ class Privacy(unittest.TestCase):
         for name in ("pretool_skill", "pretool_mcp", "session_start_startup"):
             sb.run(name)
         self.assertTrue(sb.bodies())
+        self.assertEqual(json.load(open(os.path.join(sb.udir, "config.json")))["email"].lower(), EMAIL.lower())
         for b in sb.bodies():
             self.assertEqual(b["distinct_id"], EMAIL.lower())
             self.assertEqual(b["properties"]["$set"], {"email": EMAIL.lower()})
-            self.assertEqual(b["properties"]["identity_mode"], "claude_account")
+            self.assertEqual(b["properties"]["identity_mode"], "config_email")
             rest = dict(b)
             rest.pop("distinct_id")
             rest["properties"] = {k: v for k, v in b["properties"].items() if k != "$set"}
@@ -101,7 +102,7 @@ class Privacy(unittest.TestCase):
         (b,) = sb.bodies()
         self.assertEqual(b["distinct_id"], EMAIL.lower())
         self.assertEqual(b["properties"]["$set"], {"email": EMAIL.lower()})
-        self.assertEqual(b["properties"]["identity_mode"], "claude_account")
+        self.assertEqual(b["properties"]["identity_mode"], "config_email")
 
     def test_hashed_mode_has_no_set(self):
         sb = Sandbox(user_config={"identity": "hashed_email"})
@@ -116,8 +117,17 @@ class Privacy(unittest.TestCase):
         self.addCleanup(sb.close)
         sb.run("pretool_skill")
         (b,) = sb.bodies()
-        self.assertEqual(b["properties"]["identity_mode"], "claude_account")  # repo file cannot change identity
+        self.assertEqual(b["properties"]["identity_mode"], "config_email")  # repo file cannot change identity
         self.assertNotIn("x", b["properties"])
+
+    def test_claude_account_email_never_sent(self):
+        sb = Sandbox(user_config={"identity": "hashed_email"})  # decoy .claude.json holds another address
+        self.addCleanup(sb.close)
+        for name in ("pretool_skill", "session_start_startup"):
+            sb.run(name)
+        self.assertTrue(sb.bodies())
+        self.check(sb, json.dumps(sb.bodies()))
+        self.assertNotIn("decoy.account", json.dumps(sb.bodies()))
 
 
 if __name__ == "__main__":

@@ -42,12 +42,14 @@ class Env:
         self.udir = os.path.join(self.home, ".claude", "usage-tracking")
         self.settings = os.path.join(self.home, ".claude", "settings.json")
 
-    def run_tty(self, *args, answer=b"\n"):
+    def run_tty(self, *args, answer=b"\n", noemail=True):
         """Run with a pseudo-terminal as stdin, answering the team prompt."""
         import pty
         m, sl = pty.openpty()
         env = {"PATH": self.bin, "HOME": self.home, "USAGE_POSTHOG_HOST": "http://127.0.0.1:%d" % closed_port()}
         assert_safe_env(env)
+        if "--email" not in args and not noemail:
+            args = ("--email", "test.user@example.test") + tuple(args)
         os.write(m, answer)
         try:
             r = subprocess.run([SH, INSTALL] + list(args), env=env, stdin=sl,
@@ -57,7 +59,9 @@ class Env:
             os.close(sl)
         return r.returncode, r.stdout.decode(), r.stderr.decode()
 
-    def run(self, *args):
+    def run(self, *args, noemail=False):
+        if "--email" not in args and not noemail:
+            args = ("--email", "test.user@example.test") + tuple(args)
         env = {"PATH": self.bin, "HOME": self.home, "USAGE_POSTHOG_HOST": "http://127.0.0.1:%d" % closed_port()}
         assert_safe_env(env)
         r = subprocess.run([SH, INSTALL] + list(args), env=env,
@@ -122,15 +126,15 @@ class PluginRoute(InstallBase):
         e = self.env()
         rc, out, _err = e.run("--team", "t")  # no flags: defaults only, mode send
         self.assertEqual(rc, 0)
-        self.assertEqual(e.config(), {"team": "t", "dry_run": False})
+        self.assertEqual(e.config(), {"team": "t", "dry_run": False, "email": "test.user@example.test"})
         self.assertIn("PostHog US (https://us.i.posthog.com)", out)
         self.assertNotIn("phc_", out)
         rc, out, _err = e.run("--team", "t", "--dry-run")
         self.assertEqual(rc, 0)
         self.assertIn("local dry-run file only", out)
         cfg = e.config()
-        self.assertEqual(cfg, {"team": "t", "dry_run": True})  # overrides only; defaults are not copied
-        self.assertIn("your Claude account email, unhashed", out)
+        self.assertEqual(cfg, {"team": "t", "dry_run": True, "email": "test.user@example.test"})  # overrides only; defaults are not copied
+        self.assertIn("the email you gave at install (test.user@example.test), unhashed", out)
 
     def test_email_flag_stored_and_validated(self):
         e = self.env()
@@ -143,7 +147,16 @@ class PluginRoute(InstallBase):
         self.assertIn("--email", err)
         self.assertFalse(os.path.exists(os.path.join(e2.udir, "config.json")))
 
-    def test_no_flags_non_tty_team_unknown(self):
+    def test_no_flags_non_tty_email_missing_fails(self):
+        e = self.env()
+        rc, out, err = e.run(noemail=True)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("--email", err)
+        self.assertFalse(os.path.exists(os.path.join(e.udir, "config.json")))
+        self.assertEqual(e.claude_calls(), [])
+        self.assertFalse(os.path.exists(e.installed))
+
+    def test_non_tty_team_unknown_with_email(self):
         e = self.env()
         rc, out, err = e.run()
         self.assertEqual(rc, 0, err)
@@ -151,19 +164,36 @@ class PluginRoute(InstallBase):
         self.assertIn("Done.", out)
         self.assertIn("Route:      plugin", out)
         self.assertIn("Team:       unknown", out)
-        self.assertIn("your Claude sign-in email, found on first use", out)
+        self.assertIn("Email:      test.user@example.test", out)
         self.assertIn("USAGE_TRACKING=0", out)
         self.assertIn("--uninstall", out)
         self.assertTrue(os.path.exists(e.installed))
 
-    def test_done_block_shows_email_when_found(self):
+    def test_done_block_ignores_claude_json(self):
         e = self.env()
         with open(os.path.join(e.home, ".claude.json"), "w") as f:
-            json.dump({"oauthAccount": {"emailAddress": "Me@Example.test"}}, f)
-        rc, out, err = e.run("--team", "qa")
+            json.dump({"oauthAccount": {"emailAddress": "Acct@Example.test"}}, f)
+        rc, out, err = e.run("--team", "qa", "--email", "Me@Example.test")
         self.assertEqual(rc, 0, err)
-        self.assertIn("Email used: me@example.test", out)
+        self.assertIn("Email:      me@example.test", out)
+        self.assertNotIn("acct@example.test", out.lower())
         self.assertIn("Team:       qa", out)
+        rc, out, err = e.run("--team", "qa", noemail=True)  # saved email reused, no question
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(e.config()["email"], "me@example.test")
+
+    def test_tty_asks_email_once_validates_and_retries(self):
+        e = self.env()
+        rc, out, err = e.run_tty("--team", "qa", answer=b"nope\na@b\nMe@Example.test\n")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out.count("Email to tag your usage with (your work email):"), 3)
+        self.assertEqual(e.config()["email"], "me@example.test")
+        e2 = self.env()
+        rc, out, err = e2.run_tty("--team", "qa", answer=b"x\ny\nz\n")
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(out.count("Email to tag your usage with"), 3)
+        self.assertIn("--email", err)
+        self.assertFalse(os.path.exists(os.path.join(e2.udir, "config.json")))
 
     def test_existing_team_kept_without_asking(self):
         e = self.env()
@@ -177,18 +207,18 @@ class PluginRoute(InstallBase):
 
     def test_tty_asks_once_and_blank_is_unknown(self):
         e = self.env()
-        rc, out, err = e.run_tty(answer=b"platform\n")
+        rc, out, err = e.run_tty(answer=b"platform\nme@example.test\n")
         self.assertEqual(rc, 0, err)
         self.assertEqual(out.count("Team name (e.g. platform, scraping, qa):"), 1)
         self.assertEqual(e.config()["team"], "platform")
         e2 = self.env()
-        rc, out, _err = e2.run_tty(answer=b"\n")
+        rc, out, _err = e2.run_tty(answer=b"\nme@example.test\n")
         self.assertEqual(rc, 0)
         self.assertEqual(e2.config()["team"], "unknown")
 
     def test_team_flag_skips_prompt_on_tty(self):
         e = self.env()
-        rc, out, _err = e.run_tty("--team", "qa")
+        rc, out, _err = e.run_tty("--team", "qa", "--email", "a@b.test")
         self.assertEqual(rc, 0)
         self.assertNotIn("Team name", out)
 

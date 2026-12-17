@@ -2,9 +2,10 @@
 # Install usage tracking for this user. POSIX sh. Never sends anything itself.
 #   sh usage-tracking/install.sh            one command, no required flags (run from any folder)
 # Optional:
+#   --email <addr>  your work email; asked once when omitted and stdin is a terminal, else the saved one, else install fails
 #   --team <name>   asked once when omitted and stdin is a terminal; otherwise the saved team, else "unknown"
 #   --hooks-only    skip the plugin route and use the hooks route
-#   --key phc_... --host us|eu|<https url> --identity hashed_email|email --email <addr> --dry-run
+#   --key phc_... --host us|eu|<https url> --identity hashed_email|email --dry-run
 #   sh install.sh --uninstall
 set -eu
 
@@ -72,6 +73,36 @@ if [ -z "$team" ]; then
   fi
 fi
 
+# Email: --email, else the one already saved, else ask once (terminal only, up to 3 tries), else fail.
+# Claude account emails are never used: some Claude accounts are shared.
+valid_email() {
+  case "$1" in *[!\ ]*@*.*) ;; *) return 1 ;; esac
+  case "$1" in *\ *|*"	"*) return 1 ;; esac
+  rest=${1#*@}
+  case "$rest" in *@*) return 1 ;; esac
+  case "$1" in @*) return 1 ;; esac
+  case "$rest" in .*|*.) return 1 ;; esac
+  return 0
+}
+if [ -n "$email" ]; then
+  valid_email "$email" || die "--email must look like name@company.com"
+else
+  email=$(helper whoami --user-dir "$UDIR")
+  if [ -z "$email" ]; then
+    if [ -t 0 ]; then
+      tries=0
+      while [ "$tries" -lt 3 ]; do
+        printf 'Email to tag your usage with (your work email): '
+        read -r email || email=""
+        if valid_email "$email"; then break; fi
+        email=""; tries=$((tries + 1))
+        echo "That does not look like an email address (name@company.com)."
+      done
+    fi
+    [ -n "$email" ] || die "an email is required to tag your usage. Run again with --email <your work email>."
+  fi
+fi
+
 if [ -n "$hooks_only" ]; then
   # Validate the settings file before copying anything.
   helper check --settings "$SETTINGS"
@@ -81,7 +112,7 @@ set -- --user-dir "$UDIR" --team "$team"
 [ -z "$key" ] || set -- "$@" --key "$key"
 [ -z "$host" ] || set -- "$@" --host "$host"
 [ -z "$identity" ] || set -- "$@" --identity "$identity"
-[ -z "$email" ] || set -- "$@" --email "$email"
+set -- "$@" --email "$email"
 [ -z "$dry" ] || set -- "$@" --dry-run
 helper config "$@"
 
@@ -116,7 +147,6 @@ helper notice --user-dir "$UDIR"
 echo
 
 found=$(helper whoami --user-dir "$UDIR")
-[ -n "$found" ] || found="your Claude sign-in email, found on first use"
 if [ "$route" = plugin ]; then route_text="plugin"; else route_text="hooks (scripts in $BIN, entries in $SETTINGS)"; fi
 if [ -n "$dry" ]; then where="a local file only (dry run), under $UDIR"; else where="PostHog (US by default; see the notice above)"; fi
 cat <<DONE
@@ -124,9 +154,9 @@ Done.
   Route:      $route_text
   Team:       $team
   Events go:  $where
-  Email used: $found
+  Email:      $found (events are tagged with it)
   Opt out:    USAGE_TRACKING=0, or: touch $UDIR/off
   Uninstall:  sh $ROOT/install.sh --uninstall
 Start a new Claude Code session for it to take effect. The first session shows the notice and sends nothing.
-To change team, key or host later, run install.sh again with --team, --key or --host. Only config.json changes.
+To change team, email, key or host later, run install.sh again with --team, --email, --key or --host. Only config.json changes.
 DONE

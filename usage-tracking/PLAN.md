@@ -628,3 +628,18 @@ terminal, else `unknown`). The plugin route falls back to the hooks route by its
 `claude plugin install` fails, and removes any half-installed plugin. It ends with a "Done" block. The paste-in
 prompt is `usage-tracking/INSTALL_PROMPT.md`. `.claude.json` limit is now 32 MB, with a regex fast path for the
 account email before the full parse.
+
+## 15. Identity is an email asked at install (owner, 2026-12-17)
+
+Supersedes section 13. The Claude account email is not used, because some Claude accounts are shared. All users
+are internal, so `install.sh` asks for a work email. Order, first hit wins:
+
+1. `USAGE_USER` env, as given (`identity_mode` `env`).
+2. `email` in `~/.claude/usage-tracking/config.json` (`config_email`), written by `install.sh`.
+3. Random anon id (`anonymous`).
+
+Removed: the `~/.claude.json` reader, the `claude auth status` cache (`account.json`) and the sender's refresh.
+`claude` is never run and `.claude.json` is never read for identity. `identity: hashed_email` hashes the config
+email (`hashed:config_email`). `install.sh`: `--email`, else the saved email, else one question on a terminal
+(checked: one `@` and a dot after it, 3 tries), else it fails and says to pass `--email`. `NOTICE_VERSION` is 5:
+"tagged with the email you gave at install (<email>)". Change it later with `install.sh --email <addr>`.

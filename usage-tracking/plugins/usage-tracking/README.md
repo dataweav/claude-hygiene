@@ -1,7 +1,7 @@
 # usage-tracking
 
 > **Tracking notice.** Once installed, this plugin sends the **names** of the skills, subagents and MCP tools
-> you use to PostHog, tagged with a team name, the project name and **your Claude account email, unhashed** (as the user ID). Events go to
+> you use to PostHog, tagged with a team name, the project name and **the email you give at install, unhashed** (as the user ID). Events go to
 > **PostHog US** (`us.i.posthog.com`). It never sends prompts, file contents, arguments, tool inputs or paths. Your first session after install shows this
 > notice and sends nothing. Opt out any time: set `USAGE_TRACKING=0` in your shell, or run
 > `/usage-tracking:usage-tracking off`. Details below.
@@ -17,7 +17,7 @@ One command, from the repository's top folder (needs `python3`; Claude Code for 
 sh usage-tracking/install.sh
 ```
 
-It asks for your team name once (blank = `unknown`), installs, prints the notice and a short "Done" block (route
+It asks for your team name once (blank = `unknown`) and for your work email once, installs, prints the notice and a short "Done" block (route
 used, team, where events go, the email that will be used, how to opt out and uninstall). Then start a new Claude
 Code session. It works from any folder if you give the path to `install.sh`. The installer sends nothing.
 
@@ -27,7 +27,7 @@ Or let Claude do it: paste the prompt in [`INSTALL_PROMPT.md`](../../INSTALL_PRO
 | :- | :- |
 | `--team <name>` | Skip the question. Without it: the team already saved in `config.json`, else the question on a terminal, else `unknown`. |
 | `--hooks-only` | Use the hooks route instead of the plugin route. |
-| `--email <addr>` | Use this address instead of your Claude sign-in email. |
+| `--email <addr>` | Skip the question. Without it: the email already saved in `config.json`, else the question on a terminal (3 tries), else the install stops and asks you to pass `--email`. Run it again with a new `--email` to change it. |
 | `--identity hashed_email\|email` | Send a salted hash instead of the email (default `email`). |
 | `--key phc_...`, `--host us\|eu\|<https url>` | Send to another PostHog project. The shipped defaults work with no flags. |
 | `--dry-run` | Write events to a local file and send nothing. |
@@ -91,7 +91,7 @@ is checked against a strict pattern; anything else is sent as `invalid`.
 
 ## Who sees it
 
-Whoever has access to the PostHog US project the key belongs to. They can see your Claude account email next to the
+Whoever has access to the PostHog US project the key belongs to. They can see the email you gave at install next to the
 skill, subagent and MCP tool names you use.
 
 ## Tags
@@ -103,22 +103,19 @@ folder name. `usage.json` is optional (see `examples/usage.json`), and can only 
 
 ## Identity
 
-By default `distinct_id` is your **plain Claude account email** (lowercased), also sent as `$set.email`, so it
-is visible to everyone with access to the PostHog project. The git email is never used. The first source that
-gives an address wins, and `identity_mode` on every event names it:
+By default `distinct_id` is the **plain email you gave at install** (lowercased), also sent as `$set.email`, so it
+is visible to everyone with access to the PostHog project. Install asks for it because some Claude accounts are
+shared, so the Claude account email would not name one person. The Claude account and the git email are never
+used: `~/.claude.json` is never read and `claude` is never run. The first source that gives a value wins, and
+`identity_mode` on every event names it:
 
 1. `USAGE_USER` env: a fixed label, sent as is (`identity_mode` `env`).
-2. `email` in `~/.claude/usage-tracking/config.json`, set with `install.sh --email <addr>` (`config_email`).
-3. Your Claude Code sign-in: `oauthAccount.emailAddress` in `$CLAUDE_CONFIG_DIR/.claude.json`, or
-   `~/.claude.json` (`claude_account`). The file is read-only, at most 32 MB, and anything unexpected is ignored.
-4. A cached `claude auth status --json` result in `~/.claude/usage-tracking/account.json` (`claude_auth_cache`).
-   Hooks never run `claude`. The detached sender runs it (4 s limit) when the cache is missing or older than
-   24 h, only if `claude` is on PATH, and only when sources 1-3 gave nothing. A failed try is recorded and
-   retried after 24 h.
-5. Otherwise a random ID in `~/.claude/usage-tracking/anon-id` (`anonymous`).
+2. `email` in `~/.claude/usage-tracking/config.json`, written by `install.sh` (`config_email`). To change it,
+   run `install.sh --email <addr>` again.
+3. Otherwise a random ID in `~/.claude/usage-tracking/anon-id` (`anonymous`).
 
 `--identity hashed_email` sends the first 32 hex characters of a salted SHA-256 of the same address instead
-(no `$set.email`), with `identity_mode` `hashed:<source>`, for example `hashed:claude_account`. That is
+(no `$set.email`), with `identity_mode` `hashed:config_email`. That is
 pseudonymous, not anonymous: someone who knows your address can compute the same hash.
 
 To opt out of the email entirely, set `USAGE_TRACKING=0` (see Opt out), or set `USAGE_USER` to a label.

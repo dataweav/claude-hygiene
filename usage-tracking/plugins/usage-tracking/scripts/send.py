@@ -99,13 +99,8 @@ def main():
     try:
         signal.signal(signal.SIGALRM, lambda *a: os._exit(0))
         signal.alarm(5)
-        t0 = time.time()
         payload = json.loads(sys.stdin.read())
         send_payload(payload)
-        if payload.get("refresh_account") and payload.get("user_dir"):
-            # After sending, so a slow `claude` can never cost events. Stay inside the 5 s alarm.
-            import identity
-            identity.refresh_cache(os.environ, payload["user_dir"], budget=4.5 - (time.time() - t0))
     except BaseException:
         pass
     os._exit(0)

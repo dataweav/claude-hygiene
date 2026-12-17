@@ -76,13 +76,13 @@ Use the Python edition when you need the full report or PDF.
 
 ## Usage tracking
 
-A separate Claude Code plugin sends the names of the skills, subagents and MCP tools you use, and your Claude account email, to PostHog. It is optional and the check does not use it. Install it with one command from this repository's top folder:
+A separate Claude Code plugin sends the names of the skills, subagents and MCP tools you use, and the work email you give at install (not your Claude account email, which may be shared), to PostHog. It is optional and the check does not use it. Install it with one command from this repository's top folder:
 
 ```bash
 sh usage-tracking/install.sh
 ```
 
-It asks for your team name once. Or paste [usage-tracking/INSTALL_PROMPT.md](usage-tracking/INSTALL_PROMPT.md) into Claude Code and let Claude do it. Notice, opt-out, uninstall and what is sent: [usage-tracking/plugins/usage-tracking/README.md](usage-tracking/plugins/usage-tracking/README.md).
+It asks for your team name and your work email once (to change the email later, run it again with `--email <addr>`). Or paste [usage-tracking/INSTALL_PROMPT.md](usage-tracking/INSTALL_PROMPT.md) into Claude Code and let Claude do it. Notice, opt-out, uninstall and what is sent: [usage-tracking/plugins/usage-tracking/README.md](usage-tracking/plugins/usage-tracking/README.md).
 
 ## What you need
 
@@ -178,5 +178,5 @@ Claude reads these files on your machine, but their contents go to the model pro
 | `PROMPT.md` | The block to paste into Claude Code to run the check |
 | `rolepack/` | Internal-test sweep and interview prompts, the role-pack schema and an example; not read or run by the check |
 | `EVIDENCE.md` | The running list of evidence behind each check: sources, benchmark numbers, what is not shown. Made by `python3 hygiene_check.py --evidence > EVIDENCE.md` from the script; a test fails if the two differ |
-| `usage-tracking/` | Standalone Claude Code plugin that sends skill, subagent and MCP tool names and your Claude account email to PostHog. Install with `sh usage-tracking/install.sh` or the prompt in `usage-tracking/INSTALL_PROMPT.md`; details in `usage-tracking/plugins/usage-tracking/README.md`. Not read or run by the check; its own tests run with `cd usage-tracking && python3 -m unittest discover -s tests` |
+| `usage-tracking/` | Standalone Claude Code plugin that sends skill, subagent and MCP tool names and the email you give at install to PostHog. Install with `sh usage-tracking/install.sh` or the prompt in `usage-tracking/INSTALL_PROMPT.md`; details in `usage-tracking/plugins/usage-tracking/README.md`. Not read or run by the check; its own tests run with `cd usage-tracking && python3 -m unittest discover -s tests` |
 | `tests/` | Tests for finding the setup files, the thirteen checks and the printed result. Run with `python3 -m unittest discover -s tests` |

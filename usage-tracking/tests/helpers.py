@@ -55,7 +55,7 @@ def fixture(name):
 
 class Sandbox:
     def __init__(self, behaviour="ok", usage=None, seed_notice=True, server=True, git=True, user_config=None,
-                 account=EMAIL):
+                 account="decoy.account@example.test", email=EMAIL):
         self.tmp = tempfile.mkdtemp(prefix="usagetest-")
         self.home = os.path.join(self.tmp, "home")
         self.data = os.path.join(self.tmp, "data")
@@ -68,15 +68,18 @@ class Sandbox:
         if git:
             self.git("init", "-q")
             self.git("config", "user.email", "git.person@git-only.test")  # must never be used for identity
-        if account:
+        if account:  # decoy: a Claude account email that must never be read
             self.write_claude_json({"oauthAccount": {"emailAddress": account}})
         self.fake_claude()
         if usage is not False:
             self.write_usage(usage if usage is not None else {"team": "platform", "project": "billing-api"})
-        if user_config is not None:
+        if user_config is not None or email:
+            cfg = dict(user_config or {})
+            if email and "email" not in cfg:
+                cfg["email"] = email  # the canary email lives in config.json, as install.sh writes it
             os.makedirs(self.udir, exist_ok=True)
             with open(os.path.join(self.udir, "config.json"), "w") as f:
-                json.dump(user_config, f)
+                json.dump(cfg, f)
         if seed_notice:
             self.seed_notice()
 

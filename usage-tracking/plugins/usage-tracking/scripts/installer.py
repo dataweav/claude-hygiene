@@ -104,7 +104,7 @@ def cmd_config(a):
 
 
 def cmd_whoami(a):
-    """Print the email events would use right now, or nothing. Reads files only; never runs claude."""
+    """Print the email saved in config.json, or nothing."""
     print(identity.find_email({"user_dir": a.user_dir}, dict(os.environ))[0])
 
 
@@ -119,6 +119,7 @@ def cmd_notice(a):
     dry = cfg.get("dry_run") is True
     eff = _effective(cfg)
     ctx = {"team": cfg.get("team") or "unknown", "host": str(eff.get("posthog_host") or "").rstrip("/"),
+           "email": identity.valid_email(cfg.get("email")),
            "identity": "hashed_email" if eff.get("identity") == "hashed_email" else "email",
            "mode": "dry_run" if dry or not eff.get("posthog_key") else "send"}
     print(common.notice_text(ctx))

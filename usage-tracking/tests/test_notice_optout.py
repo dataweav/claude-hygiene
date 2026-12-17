@@ -25,11 +25,11 @@ class Notice(unittest.TestCase):
         self.assertEqual(list(msg), ["systemMessage"])
         text = msg["systemMessage"]
         for s in ("team: platform", "project: billing-api", "USAGE_TRACKING=0",
-                  "/usage-tracking:usage-tracking off", sb.server.url, "your Claude account email, unhashed", "PostHog"):
+                  "/usage-tracking:usage-tracking off", sb.server.url, "the email you gave at install (canary.person@example.test), unhashed", "PostHog"):
             self.assertIn(s, text)
         self.assertLess(len(text), 700)
         self.assertNotIn("in this repo", text)
-        self.assertNotIn("example.test", text.lower())
+        self.assertNotIn("Claude account", text)
         n = self.notice(sb)
         self.assertEqual((n["version"], n["session_id"]), (common.NOTICE_VERSION, "sess-0001"))
         self.assertEqual(sb.requests, [])
@@ -84,9 +84,13 @@ class Notice(unittest.TestCase):
         sb = self.sb(seed_notice=False)
         os.makedirs(sb.udir, exist_ok=True)
         with open(os.path.join(sb.udir, "config.json"), "w") as f:
-            json.dump({"identity": "email"}, f)
+            json.dump({"identity": "email", "email": "me@example.test"}, f)
         text = json.loads(sb.run("session_start_startup")[1])["systemMessage"]
-        self.assertIn("identified by your Claude account email", text)
+        self.assertIn("identified by the email you gave at install (me@example.test)", text)
+        sb2 = self.sb(seed_notice=False, user_config={"identity": "hashed_email", "email": "me@example.test"})
+        text = json.loads(sb2.run("session_start_startup")[1])["systemMessage"]
+        self.assertIn("a hash of the email you gave at install (me@example.test)", text)
+        self.assertNotIn("Claude account", text)
 
     def ctl(self, sb, *args, **over):
         r = sb.run_py([os.path.join(SCRIPTS, "usagectl.py")] + list(args), **over)

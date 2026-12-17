@@ -7,7 +7,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 
-NOTICE_VERSION = 4
+NOTICE_VERSION = 5
 VERSION = "0.1.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
 # Paths come from __file__, never CLAUDE_PLUGIN_ROOT, so the scripts work from the plugin cache and from
 # ~/.claude/usage-tracking/bin/. In the copied layout the files below do not exist and the fallbacks apply.
@@ -309,7 +309,10 @@ def notice_text(ctx):
         dest = "PostHog US (%s)" % host
     else:
         dest = "PostHog (%s)" % host
-    who = "your Claude account email, unhashed" if ctx["identity"] == "email" else "a hash of your Claude account email"
+    import identity
+    em = ctx.get("email") or (identity.find_email(ctx)[0] if ctx.get("user_dir") else "") or "no email set"
+    who = ("the email you gave at install (%s), unhashed" % em if ctx["identity"] == "email"
+           else "a hash of the email you gave at install (%s)" % em)
     proj = ", project: %s" % ctx["project"] if ctx.get("project") else ""
     return (
         "Usage tracking is installed for you (team: %s%s). From your next session, the names of "
