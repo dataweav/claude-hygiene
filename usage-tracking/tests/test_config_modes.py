@@ -193,7 +193,7 @@ class Modes(unittest.TestCase):
         self.assertEqual(sb.dry_events()[2]["properties"]["project"], "other")
 
     def test_project_folder_name_without_git(self):
-        sb = self.sb(usage={"team": "t"}, git=False)
+        sb = self.sb(usage={"team": "t"}, git=False, account=None)
         sb.run("pretool_skill", USAGE_DRY_RUN="1")
         p = sb.dry_events()[0]["properties"]
         self.assertEqual(p["project"], "proj")
@@ -204,7 +204,7 @@ class Modes(unittest.TestCase):
         sb.run("pretool_skill", USAGE_USER="alice-label")
         self.assertEqual((sb.bodies()[0]["distinct_id"], sb.bodies()[0]["properties"]["identity_mode"]),
                          ("alice-label", "env"))
-        sb2 = self.sb(git=False)
+        sb2 = self.sb(git=False, account=None)
         sb2.run("pretool_skill")
         sb2.run("pretool_skill")
         a, b = sb2.bodies()
@@ -227,7 +227,7 @@ class Modes(unittest.TestCase):
         self.assertEqual(r[0:1] + r[2:3], (0, ""))
 
     def test_missing_git(self):
-        sb = self.sb()
+        sb = self.sb(account=None)
         bindir = os.path.join(sb.tmp, "bin")
         os.makedirs(bindir)
         for tool in ("python3", "dirname", "uname"):

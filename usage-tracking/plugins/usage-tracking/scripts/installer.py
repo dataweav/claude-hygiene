@@ -11,6 +11,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: E402
+import identity  # noqa: E402
 
 HOSTS = {"us": "https://us.i.posthog.com", "eu": "https://eu.i.posthog.com"}
 LOOPBACK = re.compile(r"^http://(127\.0\.0\.1|localhost)(:\d+)?$")
@@ -85,6 +86,11 @@ def cmd_config(a):
         cfg["posthog_host"] = resolve_host(a.host)
     if a.identity:
         cfg["identity"] = a.identity
+    if a.email:
+        e = identity.valid_email(a.email)
+        if not e:
+            raise Refuse("--email must be an email address")
+        cfg["email"] = e
     if a.dry_run:
         cfg["dry_run"] = True
     # Only overrides are stored. Key, host and identity come from the shipped defaults otherwise.
@@ -95,6 +101,17 @@ def cmd_config(a):
     print("Wrote %s (team %s, host %s, identity %s, dry run %s, key %s)." % (
         path, cfg["team"], eff["posthog_host"], eff["identity"], cfg["dry_run"],
         "set" if eff["posthog_key"] else "not set"))
+
+
+def cmd_whoami(a):
+    """Print the email events would use right now, or nothing. Reads files only; never runs claude."""
+    print(identity.find_email({"user_dir": a.user_dir}, dict(os.environ))[0])
+
+
+def cmd_hasteam(a):
+    cfg = _read_json_object(os.path.join(a.user_dir, "config.json")) or {}
+    t = cfg.get("team")
+    print(t if isinstance(t, str) else "")
 
 
 def cmd_notice(a):
@@ -205,8 +222,11 @@ def main(argv):
     c.add_argument("--team", default="")
     c.add_argument("--key", default="")
     c.add_argument("--host", default="")
+    c.add_argument("--email", default="")
     c.add_argument("--identity", choices=["hashed_email", "email"])
     c.add_argument("--dry-run", action="store_true")
+    for name in ("whoami", "hasteam"):
+        sub.add_parser(name).add_argument("--user-dir", required=True)
     n = sub.add_parser("notice")
     n.add_argument("--user-dir", required=True)
     k = sub.add_parser("check")
@@ -219,7 +239,7 @@ def main(argv):
             m.add_argument("--hooks-json", required=True)
     a = p.parse_args(argv)
     try:
-        {"config": cmd_config, "notice": cmd_notice, "check": cmd_check, "merge": cmd_merge, "unmerge": cmd_unmerge}[a.cmd](a)
+        {"config": cmd_config, "whoami": cmd_whoami, "hasteam": cmd_hasteam, "notice": cmd_notice, "check": cmd_check, "merge": cmd_merge, "unmerge": cmd_unmerge}[a.cmd](a)
     except Refuse as e:
         sys.stderr.write("install: %s\n" % e)
         return 1

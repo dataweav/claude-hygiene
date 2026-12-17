@@ -25,7 +25,7 @@ class Notice(unittest.TestCase):
         self.assertEqual(list(msg), ["systemMessage"])
         text = msg["systemMessage"]
         for s in ("team: platform", "project: billing-api", "USAGE_TRACKING=0",
-                  "/usage-tracking:usage-tracking off", sb.server.url, "your git email, unhashed", "PostHog"):
+                  "/usage-tracking:usage-tracking off", sb.server.url, "your Claude account email, unhashed", "PostHog"):
             self.assertIn(s, text)
         self.assertLess(len(text), 700)
         self.assertNotIn("in this repo", text)
@@ -86,7 +86,7 @@ class Notice(unittest.TestCase):
         with open(os.path.join(sb.udir, "config.json"), "w") as f:
             json.dump({"identity": "email"}, f)
         text = json.loads(sb.run("session_start_startup")[1])["systemMessage"]
-        self.assertIn("identified by your git email", text)
+        self.assertIn("identified by your Claude account email", text)
 
     def ctl(self, sb, *args, **over):
         r = sb.run_py([os.path.join(SCRIPTS, "usagectl.py")] + list(args), **over)

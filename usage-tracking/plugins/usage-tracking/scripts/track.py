@@ -54,7 +54,9 @@ def main():
     events = [common_mod.wrap_event(n, p, ctx, ts) for n, p in built]
     payload = {"mode": ctx["mode"], "host": ctx["host"], "key": ctx["key"],
                "capture_path": ctx["capture_path"], "dry_run_file": ctx["dry_run_file"],
-               "data_dir": ctx["data_dir"], "debug": env.get("USAGE_DEBUG") == "1", "events": events}
+               "data_dir": ctx["data_dir"], "user_dir": ctx["user_dir"],
+               "refresh_account": ctx.get("identity_source") in ("anonymous", "claude_auth_cache"),
+               "debug": env.get("USAGE_DEBUG") == "1", "events": events}
     _hand_off(payload, env.get("USAGE_SYNC") == "1")
 
 

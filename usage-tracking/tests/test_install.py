@@ -11,7 +11,7 @@ from fake_posthog import closed_port
 from helpers import PLUGIN, ROOT, SH, assert_safe_env
 
 INSTALL = os.path.join(ROOT, "install.sh")
-TOOLS = ("python3", "dirname", "basename", "cp", "mkdir", "rm", "cat", "sh", "uname")
+TOOLS = ("python3", "dirname", "basename", "cp", "mkdir", "rm", "cat", "sh", "uname", "touch")
 FOREIGN = {"type": "command", "command": "echo", "args": ["mine"]}
 
 
@@ -21,6 +21,7 @@ class Env:
         self.home = os.path.join(self.tmp, "home")
         self.bin = os.path.join(self.tmp, "bin")
         self.calls = os.path.join(self.tmp, "claude-calls.txt")
+        self.installed = os.path.join(self.tmp, "plugin-installed")  # the fake claude's "installed" state
         os.makedirs(self.home)
         os.makedirs(self.bin)
         for t in TOOLS:
@@ -31,10 +32,30 @@ class Env:
             fake = os.path.join(self.bin, "claude")
             with open(fake, "w") as f:
                 f.write("#!/bin/sh\nfor a in \"$@\"; do printf '%%s\\n' \"$a\"; done >> '%s'\n"
-                        "echo --- >> '%s'\nexit %d\n" % (self.calls, self.calls, 0 if claude == "ok" else 1))
+                        "echo --- >> '%s'\n"
+                        "case \"$1 $2\" in\n"
+                        "  'plugin install') [ %d = 0 ] && touch '%s' ;;\n"
+                        "  'plugin uninstall') rm -f '%s' ;;\n"
+                        "esac\nexit %d\n" % (self.calls, self.calls, 0 if claude == "ok" else 1,
+                                              self.installed, self.installed, 0 if claude == "ok" else 1))
             os.chmod(fake, 0o755)
         self.udir = os.path.join(self.home, ".claude", "usage-tracking")
         self.settings = os.path.join(self.home, ".claude", "settings.json")
+
+    def run_tty(self, *args, answer=b"\n"):
+        """Run with a pseudo-terminal as stdin, answering the team prompt."""
+        import pty
+        m, sl = pty.openpty()
+        env = {"PATH": self.bin, "HOME": self.home, "USAGE_POSTHOG_HOST": "http://127.0.0.1:%d" % closed_port()}
+        assert_safe_env(env)
+        os.write(m, answer)
+        try:
+            r = subprocess.run([SH, INSTALL] + list(args), env=env, stdin=sl,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        finally:
+            os.close(m)
+            os.close(sl)
+        return r.returncode, r.stdout.decode(), r.stderr.decode()
 
     def run(self, *args):
         env = {"PATH": self.bin, "HOME": self.home, "USAGE_POSTHOG_HOST": "http://127.0.0.1:%d" % closed_port()}
@@ -109,15 +130,67 @@ class PluginRoute(InstallBase):
         self.assertIn("local dry-run file only", out)
         cfg = e.config()
         self.assertEqual(cfg, {"team": "t", "dry_run": True})  # overrides only; defaults are not copied
-        self.assertIn("PostHog US", out)
-        self.assertIn("your git email, unhashed", out)
+        self.assertIn("your Claude account email, unhashed", out)
 
-    def test_team_required(self):
+    def test_email_flag_stored_and_validated(self):
         e = self.env()
-        rc, _o, err = e.run("--key", "phc_test")
+        rc, _out, _err = e.run("--team", "t", "--email", "Me@Example.test")
+        self.assertEqual(rc, 0)
+        self.assertEqual(e.config(), {"team": "t", "dry_run": False, "email": "me@example.test"})
+        e2 = self.env()
+        rc, _o, err = e2.run("--team", "t", "--email", "not-an-email")
         self.assertNotEqual(rc, 0)
-        self.assertIn("--team", err)
-        self.assertEqual(e.claude_calls(), [])
+        self.assertIn("--email", err)
+        self.assertFalse(os.path.exists(os.path.join(e2.udir, "config.json")))
+
+    def test_no_flags_non_tty_team_unknown(self):
+        e = self.env()
+        rc, out, err = e.run()
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(e.config()["team"], "unknown")
+        self.assertIn("Done.", out)
+        self.assertIn("Route:      plugin", out)
+        self.assertIn("Team:       unknown", out)
+        self.assertIn("your Claude sign-in email, found on first use", out)
+        self.assertIn("USAGE_TRACKING=0", out)
+        self.assertIn("--uninstall", out)
+        self.assertTrue(os.path.exists(e.installed))
+
+    def test_done_block_shows_email_when_found(self):
+        e = self.env()
+        with open(os.path.join(e.home, ".claude.json"), "w") as f:
+            json.dump({"oauthAccount": {"emailAddress": "Me@Example.test"}}, f)
+        rc, out, err = e.run("--team", "qa")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Email used: me@example.test", out)
+        self.assertIn("Team:       qa", out)
+
+    def test_existing_team_kept_without_asking(self):
+        e = self.env()
+        self.assertEqual(e.run("--team", "scraping")[0], 0)
+        rc, out, _err = e.run_tty(answer=b"other\n")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("Team name", out)
+        self.assertEqual(e.config()["team"], "scraping")
+        self.assertEqual(e.run()[0], 0)
+        self.assertEqual(e.config()["team"], "scraping")
+
+    def test_tty_asks_once_and_blank_is_unknown(self):
+        e = self.env()
+        rc, out, err = e.run_tty(answer=b"platform\n")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out.count("Team name (e.g. platform, scraping, qa):"), 1)
+        self.assertEqual(e.config()["team"], "platform")
+        e2 = self.env()
+        rc, out, _err = e2.run_tty(answer=b"\n")
+        self.assertEqual(rc, 0)
+        self.assertEqual(e2.config()["team"], "unknown")
+
+    def test_team_flag_skips_prompt_on_tty(self):
+        e = self.env()
+        rc, out, _err = e.run_tty("--team", "qa")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("Team name", out)
 
     def test_bad_values_refused(self):
         for args in (["--host", "http://evil.example"], ["--host", "ftp://x"], ["--key", "secret"],
@@ -127,13 +200,26 @@ class PluginRoute(InstallBase):
             self.assertNotEqual(rc, 0, args)
             self.assertFalse(os.path.exists(os.path.join(e.udir, "config.json")), args)
 
-    def test_claude_missing_or_failing_writes_nothing(self):
+    def test_claude_missing_or_failing_falls_back_to_hooks(self):
         for claude in (None, "fail"):
             e = self.env(claude=claude)
-            rc, _o, err = e.run("--team", "t", "--key", "phc_test")
-            self.assertNotEqual(rc, 0)
-            self.assertIn("--hooks-only", err)
-            self.assertFalse(os.path.exists(os.path.join(e.udir, "config.json")))
+            rc, out, err = e.run("--team", "t", "--key", "phc_test")
+            self.assertEqual(rc, 0, err)
+            self.assertIn("using the hooks route instead", out)
+            self.assertIn("Route:      hooks", out)
+            self.assertEqual(e.config()["team"], "t")
+            self.assertTrue(os.path.exists(os.path.join(e.udir, "bin", "hook.sh")))
+            self.assertEqual(len(e.read_settings()["hooks"]), 4)
+            self.assertFalse(os.path.exists(e.installed), "no plugin may stay installed on fallback")
+            if claude:
+                self.assertEqual(e.claude_calls()[-1][:2], ["plugin", "uninstall"])
+
+    def test_fallback_with_invalid_settings_refuses(self):
+        e = self.env(claude=None)
+        e.write_settings("{not json")
+        rc, _o, err = e.run("--team", "t")
+        self.assertNotEqual(rc, 0)
+        self.assertFalse(os.path.exists(os.path.join(e.udir, "bin")))
 
     def test_switch_key_rewrites_only_config(self):
         e = self.env()

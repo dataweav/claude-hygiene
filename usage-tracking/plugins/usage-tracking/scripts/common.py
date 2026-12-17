@@ -1,5 +1,4 @@
 """Shared helpers: config, paths, identity, skills index, event schema. Python 3.8+, stdlib only."""
-import hashlib
 import json
 import os
 import re
@@ -8,7 +7,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 
-NOTICE_VERSION = 3
+NOTICE_VERSION = 4
 VERSION = "0.1.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
 # Paths come from __file__, never CLAUDE_PLUGIN_ROOT, so the scripts work from the plugin cache and from
 # ~/.claude/usage-tracking/bin/. In the copied layout the files below do not exist and the fallbacks apply.
@@ -177,36 +176,9 @@ def resolve_tags(ctx):
 
 
 def resolve_identity(ctx, env):
-    """Sets distinct_id, identity_mode and email (email only in email mode)."""
-    ctx["email"] = ""
-    if env.get("USAGE_USER"):
-        ctx["distinct_id"], ctx["identity_mode"] = env["USAGE_USER"], "env"
-        return ctx
-    email = _git(["config", "user.email"], ctx["project_dir"]).strip().lower()
-    if email:
-        if ctx["identity"] == "email":
-            ctx["distinct_id"], ctx["identity_mode"], ctx["email"] = email, "email", email
-        else:
-            h = hashlib.sha256(("claude-usage-v1:" + email).encode("utf-8")).hexdigest()
-            ctx["distinct_id"], ctx["identity_mode"] = h[:32], "hashed_email"
-        return ctx
-    p = os.path.join(ctx["user_dir"], "anon-id")
-    anon = ""
-    try:
-        with open(p, "r") as f:
-            anon = f.read().strip()
-    except Exception:
-        pass
-    if not re.match(r"^[0-9a-f-]{36}$", anon):
-        anon = str(uuid.uuid4())
-        try:
-            os.makedirs(ctx["user_dir"], exist_ok=True)
-            with open(p, "w") as f:
-                f.write(anon)
-        except Exception:
-            pass
-    ctx["distinct_id"], ctx["identity_mode"] = anon, "anonymous"
-    return ctx
+    """Sets distinct_id, identity_mode, identity_source and email. See identity.py for the order."""
+    import identity
+    return identity.resolve(ctx, env)
 
 
 # ---------------------------------------------------------------- events
@@ -337,7 +309,7 @@ def notice_text(ctx):
         dest = "PostHog US (%s)" % host
     else:
         dest = "PostHog (%s)" % host
-    who = "your git email, unhashed" if ctx["identity"] == "email" else "a hash of your git email"
+    who = "your Claude account email, unhashed" if ctx["identity"] == "email" else "a hash of your Claude account email"
     proj = ", project: %s" % ctx["project"] if ctx.get("project") else ""
     return (
         "Usage tracking is installed for you (team: %s%s). From your next session, the names of "

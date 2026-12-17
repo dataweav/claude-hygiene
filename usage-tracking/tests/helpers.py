@@ -54,7 +54,8 @@ def fixture(name):
 
 
 class Sandbox:
-    def __init__(self, behaviour="ok", usage=None, seed_notice=True, server=True, git=True, user_config=None):
+    def __init__(self, behaviour="ok", usage=None, seed_notice=True, server=True, git=True, user_config=None,
+                 account=EMAIL):
         self.tmp = tempfile.mkdtemp(prefix="usagetest-")
         self.home = os.path.join(self.tmp, "home")
         self.data = os.path.join(self.tmp, "data")
@@ -66,7 +67,10 @@ class Sandbox:
         self.server = FakePostHog(behaviour) if server else None
         if git:
             self.git("init", "-q")
-            self.git("config", "user.email", EMAIL)
+            self.git("config", "user.email", "git.person@git-only.test")  # must never be used for identity
+        if account:
+            self.write_claude_json({"oauthAccount": {"emailAddress": account}})
+        self.fake_claude()
         if usage is not False:
             self.write_usage(usage if usage is not None else {"team": "platform", "project": "billing-api"})
         if user_config is not None:
@@ -79,6 +83,34 @@ class Sandbox:
     def git(self, *a):
         subprocess.run(["git"] + list(a), cwd=self.proj, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, env=dict(os.environ, HOME=self.home))
+
+    def write_claude_json(self, obj, path=None):
+        with open(path or os.path.join(self.home, ".claude.json"), "w") as f:
+            f.write(obj if isinstance(obj, str) else json.dumps(obj))
+
+    def fake_claude(self, output=None, delay=0, rc=0):
+        """A stand-in `claude` first on PATH. Appends a line to self.claude_marker each time it runs.
+        The real claude is never reachable from a sandbox run."""
+        self.bindir = os.path.join(self.tmp, "claude-stub-bin")
+        self.claude_marker = os.path.join(self.tmp, "claude-called")
+        os.makedirs(self.bindir, exist_ok=True)
+        p = os.path.join(self.bindir, "claude")
+        body = "#!/bin/sh\necho \"$@\" >> '%s'\n" % self.claude_marker
+        if delay:
+            body += "sleep %s\n" % delay
+        if output is not None:
+            body += "cat <<'EOF_JSON'\n%s\nEOF_JSON\n" % (output if isinstance(output, str) else json.dumps(output))
+        body += "exit %d\n" % rc
+        with open(p, "w") as f:
+            f.write(body)
+        os.chmod(p, 0o755)
+
+    def claude_calls(self):
+        try:
+            with open(self.claude_marker) as f:
+                return [l.strip() for l in f if l.strip()]
+        except FileNotFoundError:
+            return []
 
     def write_usage(self, obj):
         os.makedirs(os.path.join(self.proj, ".claude"), exist_ok=True)
@@ -100,7 +132,7 @@ class Sandbox:
         return os.path.join(d, "SKILL.md")
 
     def env(self, **over):
-        e = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.home,
+        e = {"PATH": self.bindir + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.home,
              "CLAUDE_PLUGIN_DATA": self.data, "CLAUDE_PROJECT_DIR": self.proj,
              "USAGE_POSTHOG_KEY": "phc_test", "USAGE_SYNC": "1",
              "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}

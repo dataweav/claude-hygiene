@@ -600,3 +600,31 @@ Overrides to earlier sections:
   `config.json` stores overrides only; an empty key or host there is treated as unset.
 - Test safety: `tests/helpers.py` always sets `USAGE_POSTHOG_HOST` to a loopback address and refuses to launch a
   hook or installer run otherwise. No test may contact posthog.com.
+
+## 13. Identity is the Claude account email, not the git email (owner, 2026-12-17)
+
+Replaces the git-email rules in 4.3, 10 and 12. The git email is no longer used for identity anywhere
+(git is still used for the project name fallback). Order, first hit wins:
+
+1. `USAGE_USER` env, as given (`identity_mode` `env`).
+2. `email` in `~/.claude/usage-tracking/config.json`, written by `install.sh --email <addr>` (`config_email`).
+3. `oauthAccount.emailAddress` in `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json` (`claude_account`).
+   Undocumented shape: missing file, keys or bad JSON are ignored silently; at most 32 MB is read (changed in 14).
+4. Cache `~/.claude/usage-tracking/account.json` (`{"email", "checked_at"}`) of `claude auth status --json`
+   (`email`, also `emailAddress` or `account.email`) (`claude_auth_cache`). Hooks only read it. The detached
+   sender (`send.py`) refreshes it when missing or older than 24 h, with a 4 s timeout, only if `claude` is on
+   PATH, only when sources 1-3 gave nothing, after the events are sent, inside the 5 s alarm. Failures are
+   ignored and recorded, so they are retried after 24 h. `claude` is never run in the hook's sync path.
+5. Random anon id (`anonymous`).
+
+`identity: email` (default) sends the address as `distinct_id` plus `$set.email`. `hashed_email` hashes the same
+address; `identity_mode` is then `hashed:<source>`. `NOTICE_VERSION` is 4 and the notice says "your Claude
+account email". Code: `scripts/identity.py`.
+
+## 14. Simplified installer (owner, 2026-12-17)
+
+`sh usage-tracking/install.sh` now needs no flags. `--team` is optional (saved team, else one question on a
+terminal, else `unknown`). The plugin route falls back to the hooks route by itself when `claude` is missing or
+`claude plugin install` fails, and removes any half-installed plugin. It ends with a "Done" block. The paste-in
+prompt is `usage-tracking/INSTALL_PROMPT.md`. `.claude.json` limit is now 32 MB, with a regex fast path for the
+account email before the full parse.

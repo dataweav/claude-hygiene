@@ -87,7 +87,7 @@ class Privacy(unittest.TestCase):
         for b in sb.bodies():
             self.assertEqual(b["distinct_id"], EMAIL.lower())
             self.assertEqual(b["properties"]["$set"], {"email": EMAIL.lower()})
-            self.assertEqual(b["properties"]["identity_mode"], "email")
+            self.assertEqual(b["properties"]["identity_mode"], "claude_account")
             rest = dict(b)
             rest.pop("distinct_id")
             rest["properties"] = {k: v for k, v in b["properties"].items() if k != "$set"}
@@ -101,7 +101,7 @@ class Privacy(unittest.TestCase):
         (b,) = sb.bodies()
         self.assertEqual(b["distinct_id"], EMAIL.lower())
         self.assertEqual(b["properties"]["$set"], {"email": EMAIL.lower()})
-        self.assertEqual(b["properties"]["identity_mode"], "email")
+        self.assertEqual(b["properties"]["identity_mode"], "claude_account")
 
     def test_hashed_mode_has_no_set(self):
         sb = Sandbox(user_config={"identity": "hashed_email"})
@@ -116,7 +116,7 @@ class Privacy(unittest.TestCase):
         self.addCleanup(sb.close)
         sb.run("pretool_skill")
         (b,) = sb.bodies()
-        self.assertEqual(b["properties"]["identity_mode"], "email")  # repo file cannot change identity
+        self.assertEqual(b["properties"]["identity_mode"], "claude_account")  # repo file cannot change identity
         self.assertNotIn("x", b["properties"])
 
 
