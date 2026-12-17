@@ -74,6 +74,24 @@ For the same result as JSON:
 
 Use the Python edition when you need the full report or PDF.
 
+## Weekly check, one fix at a time
+
+Each failed check comes with a short prompt. Paste it into Claude Code in the checked folder. Claude shows the planned change and waits for your yes. The report also gives a score by area (Instructions, Safety settings, Memory, Skills) and "Start here: one fix".
+
+Run the check again after a fix. It sees the change itself; there is nothing to tick off.
+
+```bash
+python3 hygiene_check.py --weekly
+```
+
+- `--weekly` also saves a small snapshot (scores and check names, no file text and no folder paths) to `~/.claude-hygiene/weeks/` and shows what you fixed since last time, week by week. `--weekly-dir DIR` saves it elsewhere, for example a shared folder, and `--name NAME` puts your name on it. It refuses a folder inside `~/.claude`.
+- `--nudge` prints a short message with the score and the top 3 fixes, to paste into team chat. No PDF.
+- `--team DIR` reads a folder of snapshots and prints a team view: one row per person, the most common fixes, who improved, and a message for team chat. It writes nothing.
+
+By default the PDF is the only file written. `--weekly` writes one snapshot outside your Claude setup. Nothing is sent. The bash preview has none of this.
+
+New to Claude, or looking after a team? Start with [`ONBOARDING.md`](ONBOARDING.md): find your level, take one step, with one or two free Anthropic Academy lessons per level.
+
 ## Usage tracking
 
 A separate Claude Code plugin sends the names of the skills, subagents and MCP tools you use, and the work email you give at install (not your Claude account email, which may be shared), to PostHog. It is optional and the check does not use it. Install it with one command from this repository's top folder:
@@ -82,7 +100,7 @@ A separate Claude Code plugin sends the names of the skills, subagents and MCP t
 sh usage-tracking/install.sh
 ```
 
-It asks for your team name and your work email once (to change the email later, run it again with `--email <addr>`). Or paste [usage-tracking/INSTALL_PROMPT.md](usage-tracking/INSTALL_PROMPT.md) into Claude Code and let Claude do it. Notice, opt-out, uninstall and what is sent: [usage-tracking/plugins/usage-tracking/README.md](usage-tracking/plugins/usage-tracking/README.md).
+It asks for your team name and your work email once (to change the email later, run it again with `--email <addr>`). Or paste [usage-tracking/INSTALL_PROMPT.md](usage-tracking/INSTALL_PROMPT.md) into Claude Code and let Claude do it. Each skill is tagged personal, company or third-party. A manager can turn the events into a weekly report, with a person-by-skill table and up to 5 things to act on (a shared skill only one person uses, a company skill nobody uses, a personal skill worth sharing, a person who accepts nearly every change): see [usage-tracking/REPORT.md](usage-tracking/REPORT.md). Notice, opt-out, uninstall and what is sent: [usage-tracking/plugins/usage-tracking/README.md](usage-tracking/plugins/usage-tracking/README.md).
 
 ## What you need
 
@@ -148,6 +166,7 @@ Copy the block from [`PROMPT.md`](PROMPT.md) into Claude Code, in the project fo
 
 These prompts are separate from the check and are judged by an AI:
 
+0. The simple way: copy the block from [`rolepack/START.md`](rolepack/START.md) and add one sentence about the job. Claude first says whether you need an agent at all, then drafts the whole plan, marks its guesses and asks at most 3 questions. The steps below are the careful way.
 1. Optional: copy the block from [`rolepack/SWEEP.md`](rolepack/SWEEP.md) into Claude Code. It looks for tasks you repeat and prints a table. Allow or refuse each source it asks to read.
 2. In the same chat, copy the block from [`rolepack/INTERVIEW.md`](rolepack/INTERVIEW.md). Answer its questions and review the draft. It can first write a flow page, `role-flow.html`, that shows the plan as a picture. It writes that page and `role-pack.json` each only after you say yes.
 3. Check the result against [`rolepack/SCHEMA.md`](rolepack/SCHEMA.md). The pack is a first draft, not a proven process; nothing is installed or scheduled.
@@ -177,6 +196,7 @@ Claude reads these files on your machine, but their contents go to the model pro
 | `tests/golden/` | 20 fixture setups and the recorded JSON of `hygiene_check.py` for each; both editions are held to it |
 | `PROMPT.md` | The block to paste into Claude Code to run the check |
 | `rolepack/` | Internal-test sweep and interview prompts, the role-pack schema and an example; not read or run by the check |
+| `ONBOARDING.md` | One page: the four levels of Claude use with one next step and one or two Anthropic Academy lessons each, and the weekly loop for someone who looks after a team |
 | `EVIDENCE.md` | The running list of evidence behind each check: sources, benchmark numbers, what is not shown. Made by `python3 hygiene_check.py --evidence > EVIDENCE.md` from the script; a test fails if the two differ |
 | `usage-tracking/` | Standalone Claude Code plugin that sends skill, subagent and MCP tool names and the email you give at install to PostHog. Install with `sh usage-tracking/install.sh` or the prompt in `usage-tracking/INSTALL_PROMPT.md`; details in `usage-tracking/plugins/usage-tracking/README.md`. Not read or run by the check; its own tests run with `cd usage-tracking && python3 -m unittest discover -s tests` |
 | `tests/` | Tests for finding the setup files, the thirteen checks and the printed result. Run with `python3 -m unittest discover -s tests` |

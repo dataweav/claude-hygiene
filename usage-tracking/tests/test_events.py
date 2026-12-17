@@ -16,7 +16,7 @@ def h12(text):
 
 def common(**over):
     d = {"team": "platform", "project": "billing-api", "session_id": "sess-0001",
-         "identity_mode": "hashed:config_email", "plugin_version": "0.1.0", "os": OS, "remote": False,
+         "identity_mode": "hashed:config_email", "plugin_version": "0.2.0", "os": OS, "remote": False,
          "in_subagent": False, "$lib": "claude-usage-tracking", "$geoip_disable": True}
     d.update(over)
     return d
@@ -45,8 +45,8 @@ class Events(unittest.TestCase):
         ev = self.events("session_start_startup")
         self.assertEqual([e["event"] for e in ev], ["session_started", "skills_loaded"])
         self.assertEqual(ev[0]["properties"], common(source="startup", model="claude-sonnet-4-6"))
-        skills = [{"name": "alpha", "hash": h12("A"), "source": "user"},
-                  {"name": "beta", "hash": h12("B"), "source": "project"}]
+        skills = [{"name": "alpha", "hash": h12("A"), "source": "user", "skill_origin": "personal"},
+                  {"name": "beta", "hash": h12("B"), "source": "project", "skill_origin": "company"}]
         self.assertEqual(ev[1]["properties"], common(
             skill_count=2, skills=skills, skill_names=["alpha", "beta"],
             skill_versions=["alpha@" + h12("A"), "beta@" + h12("B")]))
@@ -65,12 +65,14 @@ class Events(unittest.TestCase):
         (e,) = self.events("expansion_skill_user")
         self.assertEqual(e["event"], "skill_used")
         self.assertEqual(e["properties"], common(skill="my-skill", trigger="user", source="projectSettings",
-                                                 skill_hash=h12("BODY"), skill_found=True))
+                                                 skill_hash=h12("BODY"), skill_found=True,
+                                                 skill_origin="company"))
 
     def test_unknown_skill(self):
         (e,) = self.events("expansion_skill_plugin")
         self.assertEqual(e["properties"], common(skill="my-plugin:example-skill", trigger="user",
-                                                 source="plugin", skill_hash=None, skill_found=False))
+                                                 source="plugin", skill_hash=None, skill_found=False,
+                                                 skill_origin="unknown"))
 
     def test_plugin_skill_found(self):
         ip = os.path.join(self.sb.tmp, "plug")
@@ -87,7 +89,8 @@ class Events(unittest.TestCase):
         self.sb.write_skill("user", "my-skill", "U")
         (e,) = self.events("pretool_skill")
         self.assertEqual(e["properties"], common(skill="my-skill", trigger="claude", source="user",
-                                                 skill_hash=h12("U"), skill_found=True))
+                                                 skill_hash=h12("U"), skill_found=True,
+                                                 skill_origin="personal"))
         self.sb.write_skill("project", "my-skill", "P")  # project wins, and edits are seen at once
         (e,) = self.events("pretool_skill")
         self.assertEqual((e["properties"]["source"], e["properties"]["skill_hash"]), ("project", h12("P")))

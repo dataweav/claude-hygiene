@@ -122,6 +122,18 @@ class PluginRoute(InstallBase):
         self.assertFalse(os.path.exists(os.path.join(e.udir, "bin")))
         self.assertFalse(os.path.exists(os.path.join(e.udir, "notice.json")))  # installer shows, hook records
 
+    def test_company_marketplace_repeatable_and_saved(self):
+        e = self.env()
+        rc, _out, err = e.run("--team", "t", "--company-marketplace", "acme", "--company-marketplace", "acme-tools", "--dry-run")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(e.config()["company_marketplaces"], ["acme", "acme-tools"])
+        rc, _out, err = e.run("--team", "t", "--dry-run")  # not given again: the saved list stays
+        self.assertEqual(e.config()["company_marketplaces"], ["acme", "acme-tools"])
+        rc, _out, err = e.run("--team", "t", "--company-marketplace", "bad name")
+        self.assertEqual(rc, 1)
+        self.assertIn("--company-marketplace", err)
+        self.assertEqual(e.config()["company_marketplaces"], ["acme", "acme-tools"])
+
     def test_default_host_us_and_dry_run(self):
         e = self.env()
         rc, out, _err = e.run("--team", "t")  # no flags: defaults only, mode send

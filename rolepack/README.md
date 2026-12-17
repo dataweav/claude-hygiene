@@ -4,13 +4,14 @@ This folder is an internal test. It is not part of the check.
 
 The promises of the check are unchanged. `hygiene_check.py` still only reads, changes none of your files, prints no settings value, sends nothing, and uses no AI. Nothing in this folder is run by the check, and the check does not read this folder.
 
-Both prompts are judged by an AI. When you paste one into Claude, Claude does the work, and its answer can differ from run to run.
+The prompts here are judged by an AI. When you paste one into Claude, Claude does the work, and its answer can differ from run to run.
 
 ## What is here
 
 | File | What it is |
 |---|---|
 | `SWEEP.md` | A prompt that looks for tasks you repeat and names the lightest thing that would help with each one. It prints a table in the chat. It writes no file. |
+| `START.md` | A prompt for the simple path. You paste it and add one sentence about the job you want an agent for. It first says whether you need an agent at all, or something smaller. If you do, it drafts the whole plan from your sentence, marks every guess with the word "Guess", and asks at most 3 questions about the guesses that matter most. It writes the same two files as the interview, `role-flow.html` and `role-pack.json`, each only after you say yes. The result is a quick first draft, version 0. |
 | `INTERVIEW.md` | A prompt that asks you at most 7 questions about one job, starting from the last real time you did it, and drafts a `role-pack.json`. Before the pack, it writes a flow page, `role-flow.html`, that shows the plan as a picture, lists what each step reads, and does a dry run of the draft against your real output. It writes each file only after you say yes, and can keep your real case as `role-baseline.md` for the real test after the build. |
 | `NEXT.md` | A prompt that takes your pack, its flow page and your notes from real use, and drafts the next version as new files, `role-pack.vN.json` and `role-flow.vN.html`. Every change must come from a note. It reads and writes each file only after you say yes, and it never changes the files you have. |
 | `SCHEMA.md` | The rules of `role-pack.json`, schema version 2. Version 2 adds routines: work the agent may run on its own on a schedule, which a tool that builds the agent creates switched off. |
@@ -18,6 +19,16 @@ Both prompts are judged by an AI. When you paste one into Claude, Claude does th
 | `examples/sample.role-flow.html` | The flow page of that made-up pack. Open it in a browser. |
 
 ## How to use it
+
+The simple path:
+
+1. Paste the block from `START.md` into Claude Code, in the project folder you work in, and add one sentence, such as "I want an agent that prepares my Monday status report from last week's tickets".
+2. Read the size check. If Claude says something smaller than an agent is enough, you may stop there.
+3. Read the plan table. Every part marked "Guess" is a guess. Answer the (at most 3) questions.
+4. Say yes to the flow page and the pack. You get `role-flow.html` and `role-pack.json`, a quick first draft, version 0.
+5. Build the agent as in step 5 of the careful path below.
+
+The careful path, for a job you do often and want to get right:
 
 1. Optional: paste the block from `SWEEP.md` into Claude Code, in the project folder you work in. Say yes or no to each source it asks about.
 2. In the same chat, paste the block from `INTERVIEW.md`. Have one real example of the job at hand, and what you produced that time. Answer its questions.
