@@ -17,6 +17,14 @@ import report  # noqa: E402
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
 
 
+def md(a, notes=(), team_min=1, argv=()):
+    return report.render_md(a, notes, team_min, argv)
+
+
+def csvt(a, notes=(), team_min=1, argv=()):
+    return report.render_csv(a, notes, team_min, argv)
+
+
 def ev(who, skill, origin, day=16, n=1, team="platform"):
     return [{"event": "skill_used", "distinct_id": who, "timestamp": "2026-12-%02dT10:00:00.000Z" % day,
              "properties": {"skill": skill, "skill_origin": origin, "team": team, "event_id": "%s-%s-%d-%d" % (who, skill, day, i)}}
@@ -57,7 +65,11 @@ class Flags(ReportBase):
     def test_shared_one_user(self):
         a = self.run_report(ev("ann@x.test", "deploy", "company", n=3) + ev("bob@x.test", "lint", "personal"))
         self.assertEqual(len(a["flags"]), 1)
-        self.assertIn("deploy is shared but only ann@x.test uses it. Ask them to show it to the team, or move it to their personal skills.", a["flags"][0])
+        self.assertEqual(a["flags"][0], "deploy is shared but only ann@x.test uses it.")
+        step = "\n".join(report.signal_lines(1, a["signals"][0]))
+        self.assertIn("Could you show it to the team?", step)
+        self.assertIn("move it to your personal skills", step)
+        self.assertIn("Can help: ann@x.test", step)
 
     def test_shared_one_user_needs_two_active_people(self):
         self.assertEqual(self.run_report(ev("ann@x.test", "deploy", "third_party"))["flags"], [])
@@ -99,20 +111,25 @@ class Flags(ReportBase):
         self.assertEqual(self.run_report(one + [loaded("ann@x.test", [("deploy", "third_party")])])["flags"], [])
         self.assertEqual(self.run_report(one)["flags"], [])  # no skills_loaded data at all
         two = one + [loaded("ann@x.test", [("deploy", "third_party")]), loaded("bob@x.test", [("deploy", "third_party")])]
-        flags = self.run_report(two)["flags"]
+        a3 = self.run_report(two)
+        flags = a3["flags"]
         self.assertEqual(len(flags), 1)
         self.assertIn("deploy is a third-party skill that 2 people installed and only ann@x.test uses.", flags[0])
-        self.assertIn("know what it does, or remove it", flags[0])
-        self.assertNotIn("personal skills", flags[0])
+        self.assertIn("you can remove it", a3["signals"][0]["message"])
+        self.assertNotIn("personal skills", a3["signals"][0]["message"])
 
     def test_company_shared_rule_unchanged_without_loaded_data(self):
         a = self.run_report(ev("ann@x.test", "deploy", "company") + ev("bob@x.test", "lint", "personal"))
-        self.assertIn("move it to their personal skills", a["flags"][0])
+        self.assertIn("move it to your personal skills", a["signals"][0]["message"])
 
     def test_personal_worth_sharing(self):
-        a = self.run_report(ev("ann@x.test", "mine", "personal", n=5) + ev("bob@x.test", "mine2", "personal", n=4))
+        evs = ev("ann@x.test", "mine", "personal", n=5) + ev("bob@x.test", "mine2", "personal", n=4)
+        self.assertEqual(self.run_report(evs)["flags"], [])  # never in the owner view
+        a = self.run_report(evs, view="me", me="ann@x.test")
         self.assertEqual(len(a["flags"]), 1)
-        self.assertIn("ann@x.test used their personal skill mine 5 times", a["flags"][0])
+        self.assertIn("You used your personal skill mine 5 times", a["flags"][0])
+        self.assertEqual(a["signals"][0]["lesson"][0], "Teach Claude your way of working using skills")
+        self.assertEqual(self.run_report(evs, view="me", me="bob@x.test")["flags"], [])
 
     def test_accept_rate(self):
         recs = [accept_rec("hi@x.test", 60, 0), accept_rec("hi@x.test", 40, 1, day="2026-12-16"),
@@ -149,29 +166,31 @@ class Flags(ReportBase):
         hashed = ev("a1b2c3d4", "s", "personal") + ev("e5f6a7b8", "t", "personal")
         a = self.run_report(hashed, accept={"ann@x.test": (50, 0)}, team="platform")
         self.assertEqual(a["flags"], [])
-        text = report.render_md(a)
+        text = md(a)
         self.assertIn("keyed by email and the events are not (identity mode hashed_email)", text)
-        self.assertIn("keyed by email", report.render_csv(a))
+        self.assertIn("keyed by email", csvt(a))
         # no note when there is no accept file, no --team, or a match
         self.assertEqual(self.run_report(hashed, team="platform")["notes"], [])
         self.assertEqual(self.run_report(hashed, accept={"ann@x.test": (50, 0)})["notes"], [])
         ok = self.run_report(ev("ann@x.test", "s", "personal"), accept={"ann@x.test": (50, 0)}, team="platform")
         self.assertEqual(ok["notes"], [])
 
-    def test_at_most_five_most_useful_first(self):
+    def test_top_three_most_useful_first(self):
         evs = []
         for i in range(4):
             evs += ev("p%d@x.test" % i, "sh%d" % i, "company", n=2)
         evs += ev("q@x.test", "mine", "personal", n=9)
         a = self.run_report(evs, accept={"hi@x.test": (50, 0)})
-        self.assertGreater(len(a["flags"]), 5)
-        text = report.render_md(a)
-        self.assertEqual(len([l for l in text.split("## Who")[0].splitlines() if l[:2] in ("1.", "2.", "3.", "4.", "5.", "6.")]), 5)
+        self.assertEqual(len(a["flags"]), 5)  # 4 shared, 1 accept
+        self.assertEqual(len(a["top"]), 3)
+        text = md(a)
+        head = text.split("## Who")[0]
+        self.assertEqual(len([l for l in head.splitlines() if l[:3] in ("1. ", "2. ", "3. ", "4. ", "5. ")]), 3)
         self.assertIn("hi@x.test", text.split("1. ")[1].splitlines()[0])  # accept rate first
-        self.assertIn("1 more flag not shown", text)
+        self.assertIn("2 more signals not shown", text)
 
     def test_none(self):
-        text = report.render_md(self.run_report(ev("ann@x.test", "s", "personal")))
+        text = md(self.run_report(ev("ann@x.test", "s", "personal")))
         self.assertIn("Nothing to flag this week.", text)
 
 
@@ -186,7 +205,7 @@ class Tables(ReportBase):
         head, rows = report.skills_table(a)
         self.assertEqual(rows[0], ["a", "company", 2, 5, 1])
         self.assertIn(["c", "company", 0, 0, 1], rows)
-        text = report.render_md(a)
+        text = md(a)
         self.assertLess(text.index("What to do this week"), text.index("Who used which skill"))
         self.assertLess(text.index("Who used which skill"), text.index("## Skills"))
 
@@ -217,20 +236,21 @@ class Tables(ReportBase):
 
     def test_csv(self):
         a = self.run_report(ev("ann@x.test", "a", "company", n=2) + ev("bob@x.test", "b", "personal"))
-        text = report.render_csv(a)
+        text = csvt(a)
         self.assertIn("# What to do this week", text)
-        self.assertIn("Person,a,b,Total", text)
+        self.assertIn("Person,a,Personal skill uses,Total", text)
+        self.assertNotIn("b,", text.split("# Who used")[1].split("# Skills")[0].splitlines()[2])
         self.assertIn("Skill,Origin,People who used it,Total uses,People who have it loaded", text)
 
     def test_csv_cells_cannot_be_formulas(self):
         for bad in ("=1+1", "+1", "-1", "@SUM(A1)"):
             self.assertEqual(report._csv_cell(bad), "'" + bad)
         self.assertEqual((report._csv_cell("deploy"), report._csv_cell(3), report._csv_cell("")), ("deploy", 3, ""))
-        a = self.run_report(ev("ann@x.test", "@sum", "company") + ev("bob@x.test", "-cmd", "personal"))
+        a = self.run_report(ev("ann@x.test", "@sum", "company") + ev("bob@x.test", "-cmd", "company"))
         a["origin"]["=cmd"] = "company"
         a["total"]["=cmd"] = 0
         a["order"].append("=cmd")
-        rows = list(csv.reader(io.StringIO(report.render_csv(a))))
+        rows = list(csv.reader(io.StringIO(csvt(a))))
         cells = [c for r in rows for c in r]
         self.assertIn("'@sum", cells)
         self.assertIn("'-cmd", cells)
@@ -239,13 +259,13 @@ class Tables(ReportBase):
 
     def test_plurals(self):
         a = self.run_report(ev("ann@x.test", "s", "personal", day=17), days=1)
-        text = report.render_md(a)
+        text = md(a)
         self.assertIn("(1 day). 1 person active.", text)
         self.assertEqual((report.plural(1, "event"), report.plural(2, "event"), report.plural(0, "person", "people"),
                           report.plural(1, "person", "people")), ("1 event", "2 events", "0 people", "1 person"))
         a = self.run_report(ev("ann@x.test", "s", "personal", n=5), accept={"hi@x.test": (1, 0)}, accept_min=1)
-        self.assertIn("(1 of 1 decision)", report.render_md(a))
-        self.assertIn("5 times", report.render_md(a))
+        self.assertIn("(1 of 1 decision)", md(a))
+        self.assertIn("5 times", md(self.run_report(ev("ann@x.test", "s", "personal", n=5), view="me", me="ann@x.test")))
 
     def test_timestamps(self):
         for v in ("2026-12-16T10:00:00Z", "2026-12-16T10:00:00.123456+00:00", "2026-12-16 10:00:00", "2026-12-16T12:00:00+02:00"):
@@ -260,7 +280,7 @@ class Inputs(ReportBase):
     def cli(self, *args, **kw):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = report.main(list(args), now=NOW, **kw)
+            rc = report.main(list(args) + ([] if "--team-min" in args else ["--team-min", "1"]), now=NOW, **kw)
         return rc, out.getvalue(), err.getvalue()
 
     def test_three_formats(self):
@@ -322,7 +342,7 @@ class Inputs(ReportBase):
         acc, bad = report.read_accept_rates(self.write("a.json", recs))
         self.assertEqual((list(acc), bad), (["ok@x.test"], 2))
         rc, out, _ = self.cli("--events", self.write("e.json", self.EVS), "--accept-rates", self.write("b.json", recs))
-        self.assertIn("2 accept-rate records could not be read and were skipped.", out)
+        self.assertIn("2 Claude analytics records could not be read and were skipped.", out)
 
     def test_bad_lines_skipped_and_noted(self):
         p = self.write("m.jsonl", json.dumps(self.EVS[0]) + "\nnot json\n" + json.dumps({"event": "x"}) + "\n")
@@ -336,7 +356,7 @@ class Inputs(ReportBase):
         rc, out, _ = self.cli("--events", self.write("a.json", self.EVS), "--format", "csv", "--out", o)
         self.assertEqual((rc, out), (0, ""))
         with open(o) as f:
-            self.assertIn("Person,deploy,mine,Total", f.read())
+            self.assertIn("Person,deploy,Personal skill uses,Total", f.read())
 
     def test_accept_file_via_cli(self):
         acc = self.write("acc.json", [accept_rec("hi@x.test", 99, 1)])

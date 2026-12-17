@@ -98,7 +98,9 @@ class ReportTests(JourneyCase):
         self.assertIn("The check found:", start)
         self.assertNotIn("\nFound:", out)
         improve = out[out.index(hc.IMPROVE_HEADING) : out.index("Passed: ")]
-        self.assertEqual(improve.count("Paste this into Claude Code to fix it:"), 3)
+        # Check 1 is shown under "Start here", so the full list does not repeat its paste block.
+        self.assertEqual(improve.count("Paste this into Claude Code to fix it:"), 2)
+        self.assertEqual(improve.count(hc.SHOWN_ABOVE), 1)
         self.assertIn(hc.RERUN_LINE, improve)
 
     def test_the_found_lines_are_inside_the_paste_block(self):
@@ -194,7 +196,7 @@ class WeeklyTests(JourneyCase):
         path = self.weeks / ("ana-%s-2026-12-01.json" % self.sid(self.project))
         text = path.read_text()
         data = json.loads(text)
-        self.assertEqual(list(data), ["schema", "date", "name", "setup_id", "score", "areas", "level", "checks"])
+        self.assertEqual(list(data), ["schema", "date", "name", "setup_id", "score", "areas", "level", "checks", "plan"])
         self.assertRegex(data["setup_id"], r"^[0-9a-f]{8}$")
         self.assertNotIn(str(self.project), text)
         self.assertNotIn(str(self.root), text)
@@ -242,7 +244,7 @@ class WeeklyTests(JourneyCase):
         self.write(self.project / "CLAUDE.md", "Run npm test.\n")
         self.write(self.home / ".claude" / "settings.json", json.dumps({"permissions": {"defaultMode": "bypassPermissions"}}))
         code, out, _ = self.run_check("--weekly", str(self.project), today="2026-12-08")
-        progress = out[out.index("Progress") : out.index(hc.START_HEADING)]
+        progress = out[out.index("Progress") : out.index(hc.PLAN_HEADING)]
         self.assertIn("Fixed since 2026-12-01: 3 (instructions files are short)", progress)
         self.assertIn("Still to improve:", progress)
         self.assertIn("5 (secrets files are denied)", progress)
@@ -371,113 +373,290 @@ class TeamTests(JourneyCase):
         data = hc.make_snapshot([setup], results, None, date, name)
         self.write(Path(folder) / (file_name or "%s-%s.json" % (setup.strip("/"), date)), json.dumps(data))
 
-    def team(self, directory, today="2026-12-08"):
+    def team(self, directory, today="2026-12-08", *extra):
         out, err = io.StringIO(), io.StringIO()
-        code = hc.main(["--team", str(directory)], home=self.home, out=out, err=err, today=today)
+        code = hc.main(["--team", str(directory)] + list(extra), home=self.home, out=out, err=err, today=today)
         return code, out.getvalue(), err.getvalue()
+
+    def three(self, team):
+        self.snap(team / "ana", "ana", "2026-12-01", {5: "failed", 8: "failed", 13: "not_counted"})
+        self.snap(team / "ana", "ana", "2026-12-08", {8: "failed", 13: "not_counted"})
+        self.snap(team / "bo", "bo", "2026-12-07", {5: "failed", 8: "failed", 1: "failed"})
+        self.snap(team / "cy", "cy", "2026-12-06", {8: "failed"})
 
     def test_an_empty_folder_is_handled_calmly(self):
         empty = self.root / "team"
         empty.mkdir()
         code, out, err = self.team(empty)
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("No snapshots found", out)
+        self.assertIn("No snapshots here yet", out)
 
     def test_not_a_folder_is_refused(self):
         self.assertEqual(self.team(self.root / "nope")[0], 2)
 
-    def test_the_team_view(self):
+    def test_every_owner_view_starts_with_who_sees_what(self):
         team = self.root / "team"
-        self.snap(team / "ana", "ana", "2026-12-01", {5: "failed", 8: "failed", 13: "not_counted"})
-        self.snap(team / "ana", "ana", "2026-12-08", {8: "failed", 13: "not_counted"})
-        self.snap(team / "bo", "bo", "2026-12-07", {5: "failed", 8: "failed", 1: "failed"})
-        self.snap(team / "cy", "", "2026-12-06", {8: "failed"})
-        self.write(team / "bad.json", "{not json")
-        self.write(team / "other.json", json.dumps({"schema": 2}))
-        self.write(team / "notes.txt", "x")
+        team.mkdir()
+        for folder_state in ("empty", "two", "three"):
+            if folder_state == "two":
+                self.snap(team, "ana", "2026-12-07", {})
+                self.snap(team, "bo", "2026-12-07", {}, setup="/q")
+            if folder_state == "three":
+                self.snap(team, "cy", "2026-12-07", {}, setup="/r")
+            out = self.team(team)[1]
+            self.assertEqual(out.splitlines()[1], hc.WHO_SEES_WHAT, folder_state)
+            self.assertIn("never leave a person's machine", out)
+
+    def test_under_three_people_there_is_no_table_and_a_personal_command(self):
+        team = self.root / "team"
+        self.snap(team, "ana", "2026-12-07", {8: "failed"})
+        self.snap(team, "bo", "2026-12-07", {8: "failed"}, setup="/q")
         code, out, _ = self.team(team)
         self.assertEqual(code, 0)
-        for row in ("ana", "bo", "cy"):
-            self.assertRegex(out, r"(?m)^%s\s" % row)
-        self.assertRegex(out, r"(?m)^ana\s+2026-12-08\s+")  # the latest one
-        self.assertNotIn("2026-12-01 ", out.split("Most common")[0])
+        self.assertIn("The team view starts at 3 people. This folder has 2 people", out)
+        self.assertIn("each person's weekly run is their own plan", out)
+        self.assertIn("python3 hygiene_check.py --weekly --name YOUR_NAME YOUR_PROJECT_FOLDER", out)
+        for word in ("ana", "bo", "Top gaps", "Team totals", "Can help"):
+            self.assertNotIn(word, out.split("Who sees what")[0] + out.split("\n", 2)[2])
+
+    def test_team_min_can_lower_the_start(self):
+        team = self.root / "team"
+        self.snap(team, "ana", "2026-12-07", {8: "failed"})
+        self.snap(team, "bo", "2026-12-07", {}, setup="/q")
+        out = self.team(team, "2026-12-08", "--team-min", "2")[1]
+        self.assertIn("Top gaps", out)
+        self.assertEqual(self.team(team, "2026-12-08", "--team-min", "0")[0], 2)
+
+    def test_at_three_people_there_are_totals_gaps_nudges_and_no_person_table(self):
+        team = self.root / "team"
+        self.three(team)
+        self.snap(team, "dee", "2026-11-01", {5: "failed"}, setup="/old")
+        self.write(team / "bad.json", "{not json")
+        self.write(team / "other.json", json.dumps({"schema": 2}))
+        code, out, _ = self.team(team)
+        self.assertEqual(code, 0)
+        self.assertIn("Team totals", out)
+        self.assertRegex(out, r"(?m)^  Instructions: \d+ of \d+ checks passed")
         self.assertIn("2 .json file(s) were not snapshots", out)
-        common = out[out.index("Most common fixes") : out.index("Improved")]
-        self.assertIn("3 of 3 people: The sandbox is on for shell commands (Safety settings)", common)
-        self.assertIn("1 of 3 people", common)
-        improved = out[out.index("Improved") : out.index("Message for team chat")]
-        self.assertIn("ana: fixed secrets files are denied", improved)
-        self.assertNotIn("bo", improved)
-        chat = out[out.index("Message for team chat") :]
-        self.assertIn("Team setup check: 3 people.", chat)
-        self.assertEqual(len(re.findall(r"(?m)^  - ", chat)), 3)
+        self.assertIn("1 snapshot series is older than 14 days and not counted.", out)
+        self.assertNotRegex(out, r"(?m)^(ana|bo|cy)\s+\d{4}")  # no row for a person
+        self.assertNotIn("Improved since", out)
+        self.assertNotIn("dee", out)
+        gaps = out[out.index("Top gaps") :]
+        self.assertEqual(len(re.findall(r"(?m)^\d\. ", gaps)), 3)
+        first = gaps[: gaps.index("\n2. ")]
+        self.assertIn("The sandbox is on for shell commands (Safety settings)", first)
+        self.assertIn("3 of 3 people have this open", first)
+        self.assertIn("Nudge for everyone", first)
+        self.assertIn("python3 hygiene_check.py --weekly in their own project folder", first.replace("\n    ", " "))
+        self.assertNotIn("listed below", first)
+        self.assertNotIn("wait for my yes", first.replace("\n    ", " "))
+        third = gaps[gaps.index("\n3. ") :]
+        self.assertIn("Settings deny reading", third)
+        self.assertIn("1 of 3 people have this open. 1 person closed it", third)
+        self.assertNotIn("Can help", third)  # only one person has this gap
+        self.assertNotIn("ana can help", third.replace("\n    ", " "))
+
+    def test_can_help_needs_two_open_and_is_not_the_first_name_alphabetically(self):
+        import hashlib
+
+        team = self.root / "team"
+        self.snap(team, "zed", "2026-12-07", {}, setup="/a")
+        self.snap(team, "bo", "2026-12-07", {}, setup="/b")
+        self.snap(team, "al", "2026-12-07", {}, setup="/d")
+        self.snap(team, "ana", "2026-12-07", {8: "failed"}, setup="/c")
+        out = self.team(team)[1]
+        self.assertNotIn("Can help", out)  # one person has the gap, so nobody is shown
+        self.snap(team, "cy", "2026-12-07", {8: "failed"}, setup="/e")
+        out = self.team(team)[1]
+        want = min(("zed", "bo", "al"), key=lambda n: hashlib.sha256(("8:" + n).encode()).hexdigest())
+        self.assertIn("Can help: " + want, out)
+        self.assertNotIn("Can help: ana", out)
+        self.assertNotIn("Can help: cy", out)
+
+    def test_each_unnamed_setup_counts_as_its_own_person(self):
+        team = self.root / "team"
+        self.snap(team / "same", "", "2026-12-07", {8: "failed"}, setup="/a")
+        self.snap(team / "same", "", "2026-12-07", {8: "failed"}, setup="/b")
+        self.snap(team / "same", "", "2026-12-07", {8: "failed"}, setup="/c")
+        out = self.team(team)[1]
+        self.assertIn("3 of 3 people have this open", out)
+
+    def test_can_help_never_names_an_unnamed_person(self):
+        team = self.root / "team"
+        self.snap(team / "unnamed1", "", "2026-12-07", {}, setup="/a")
+        self.snap(team, "ana", "2026-12-07", {8: "failed"}, setup="/b")
+        self.snap(team, "bo", "2026-12-07", {8: "failed"}, setup="/c")
+        out = self.team(team)[1]
+        self.assertNotIn("unnamed1", out)
+        self.assertIn("Can help: nobody named yet", out)
+        self.assertIn("3 people", out)
+        self.assertIn("no name, so nobody is named as a helper", out)
+        self.assertIn("--name", out)
+
+    def test_the_owner_output_has_no_found_text_and_no_person_ranking(self):
+        self.write(self.project / "CLAUDE.md", "Run `missing/secret-file.md` now. SECRET-LINE\n")
+        team = self.root / "team"
+        for who in ("ana", "bo", "cy"):
+            self.run_check("--weekly", "--weekly-dir", str(team / who), "--name", who, str(self.project))
+        out = self.team(team)[1]
+        for text in ("SECRET-LINE", "missing/secret-file.md", str(self.project), hc.FOUND_LABEL, "found"):
+            self.assertNotIn(text, out)
+        for word in ("worst", "best", "rank", "behind"):
+            self.assertNotIn(word, out.lower())
 
     def test_the_team_view_writes_nothing_and_needs_no_project_folder(self):
         team = self.root / "team"
-        self.snap(team / "ana", "ana", "2026-12-01", {})
+        self.three(team)
         before = sorted(str(p) for p in self.root.rglob("*"))
         code, out, _ = self.team(team)
         self.assertEqual(code, 0)
-        self.assertIn("No check is failing for anyone.", out)
         self.assertEqual(before, sorted(str(p) for p in self.root.rglob("*")))
 
-    def test_a_person_without_a_name_is_named_by_the_parent_folder(self):
+    def test_nobody_failing_says_so(self):
+        team = self.root / "team"
+        for who in ("ana", "bo", "cy"):
+            self.snap(team, who, "2026-12-07", {}, setup="/" + who)
+        self.assertIn("No check is failing for anyone.", self.team(team)[1])
+
+    def test_a_person_without_a_name_is_counted_by_the_parent_folder(self):
         team = self.root / "team"
         self.snap(team / "dee", "", "2026-12-01", {8: "failed"})
-        self.assertRegex(self.team(team)[1], r"(?m)^dee\s")
+        self.assertIn("This folder has 1 person", self.team(team)[1])
 
-    def test_one_person_with_two_setups_gets_two_rows_and_counts_once(self):
+    def test_one_person_with_two_setups_counts_once(self):
         team = self.root / "team"
         self.snap(team, "ana", "2026-12-01", {8: "failed"}, setup="/one")
         self.snap(team, "ana", "2026-12-07", {8: "failed", 5: "failed"}, setup="/two")
         self.snap(team, "bo", "2026-12-07", {8: "failed"})
-        out = self.team(team)[1]
-        rows = re.findall(r"(?m)^(ana(?: \(2\))?)\s+(\S+)", out)
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(sorted(label for label, _ in rows), ["ana", "ana (2)"])
-        self.assertEqual(rows, [("ana", "2026-12-01"), ("ana (2)", "2026-12-07")] if rows[0][1] < rows[1][1] else rows)
-        common = out[out.index("Most common fixes") : out.index("Improved")]
-        self.assertIn("2 of 2 people: The sandbox", common)
-        self.assertIn("1 of 2 people: Settings deny reading", common)
-        self.assertIn("Team setup check: 2 people.", out)
-        # Two setups are never compared with each other.
-        self.assertIn("No one has fixed something", out)
+        out = self.team(team, "2026-12-08", "--team-min", "2")[1]
+        self.assertIn("2 of 2 people have this open", out)
+        self.assertIn("1 of 2 people have this open", out)
 
-    def test_a_person_with_one_setup_is_not_numbered(self):
-        team = self.root / "team"
-        self.snap(team, "ana", "2026-12-01", {})
-        self.snap(team, "ana", "2026-12-07", {})
-        out = self.team(team)[1]
-        self.assertNotIn("(2)", out)
-        self.assertEqual(len(re.findall(r"(?m)^ana\s", out)), 1)
-
-    def test_one_person_is_one_person(self):
+    def test_old_snapshots_are_not_counted_and_not_named(self):
         team = self.root / "team"
         self.snap(team, "ana", "2026-12-07", {8: "failed"})
-        out = self.team(team)[1]
-        self.assertIn("1 of 1 person: The sandbox", out)
-        self.assertIn("Team setup check: 1 person.", out)
-
-    def test_old_snapshots_are_listed_and_not_counted(self):
-        team = self.root / "team"
-        self.snap(team, "ana", "2026-12-07", {8: "failed"})
-        self.snap(team, "old", "2026-11-23", {5: "failed", 8: "failed"})
-        self.snap(team, "edge", "2026-11-24", {})
-        out = self.team(team, today="2026-12-08")[1]
-        self.assertNotRegex(out, r"(?m)^old\s")
-        self.assertRegex(out, r"(?m)^edge\s")  # exactly 14 days before is still counted
-        self.assertIn("Not counted, older than 14 days: old (2026-11-23)", out)
-        self.assertIn("Team setup check: 2 people.", out)
-        self.assertNotIn("Settings deny reading", out)
-        # The real date decides, not the newest snapshot: a week later ana is old too.
-        later = self.team(team, today="2026-12-22")[1]
+        self.snap(team, "old", "2026-11-23", {5: "failed", 8: "failed"}, setup="/o")
+        self.snap(team, "edge", "2026-11-24", {}, setup="/e")  # exactly 14 days before: counted
+        out = self.team(team, "2026-12-08", "--team-min", "1")[1]
+        self.assertIn("1 snapshot series is older than 14 days", out)
+        self.assertNotIn("old (", out)
+        self.assertIn("of 2 people", out)
+        later = self.team(team, "2026-12-22")[1]
         self.assertIn("No snapshot is from the last 14 days.", later)
-        self.assertIn("ana (2026-12-07)", later)
+
+    def test_closed_counts_people_from_the_previous_snapshot(self):
+        team = self.root / "team"
+        self.snap(team, "ana", "2026-12-01", {8: "failed"})
+        self.snap(team, "ana", "2026-12-07", {})
+        self.snap(team, "bo", "2026-12-07", {8: "failed"}, setup="/q")
+        self.snap(team, "cy", "2026-12-07", {8: "failed"}, setup="/r")
+        out = self.team(team)[1]
+        self.assertIn("2 of 3 people have this open. 1 person closed it", out)
 
     def test_control_characters_in_a_name_are_shown_not_sent(self):
         team = self.root / "team"
         self.snap(team / "x", "a\x1b[31mb", "2026-12-01", {})
         self.assertNotIn("\x1b", self.team(team)[1])
+
+
+class PlanTests(JourneyCase):
+    def test_the_plan_replaces_start_here_with_weekly_and_has_at_most_three(self):
+        _, out, _ = self.run_check("--weekly", str(self.project))
+        self.assertIn(hc.PLAN_HEADING, out)
+        self.assertNotIn(hc.START_HEADING, out)
+        plan = out[out.index(hc.PLAN_HEADING) : out.index(hc.IMPROVE_HEADING)]
+        self.assertEqual(len(re.findall(r"(?m)^  \d\. ", plan)), 3)
+        self.assertEqual(plan.count(hc.PASTE_LABEL), 3)
+        self.assertIn("(check 1)", plan)
+        self.assertIn(hc.SNAPSHOT_HOLDS, plan)
+        self.assertEqual(out.count(hc.PASTE_LABEL), 3)  # the full list does not repeat them
+        self.assertEqual(out.count(hc.SHOWN_ABOVE), 3)
+
+    def test_without_weekly_start_here_stays_and_no_plan_shows(self):
+        _, out, _ = self.run_check(str(self.project))
+        self.assertIn(hc.START_HEADING, out)
+        self.assertNotIn(hc.PLAN_HEADING, out)
+
+    def test_the_snapshot_holds_the_plan_ids_and_the_one_line_says_so(self):
+        self.run_check("--weekly", str(self.project))
+        data = json.loads(self.snapshots()[0].read_text())
+        self.assertEqual(data["plan"], ["c1", "c5", "c8"])
+        self.assertTrue(hc.valid_snapshot(data))
+        for part in ("scores", "check names", "plan", "no file text", "no folder paths", "shared folder"):
+            self.assertIn(part, hc.SNAPSHOT_HOLDS)
+
+    def test_scored_failures_come_before_advisory_and_advisory_fills_the_rest(self):
+        self.write(self.project / "CLAUDE.md", "Run npm test.\n")
+        self.write(self.home / ".claude" / "settings.json", json.dumps({"permissions": {"deny": ["Read(./.env)", "Read(./.env.*)"]}, "sandbox": {"enabled": True}}))
+        self.write(self.project / ".mcp.json", json.dumps({"mcpServers": {"s": {"env": {"API_KEY": "abc"}}}}))
+        _, out, _ = self.run_check("--weekly", str(self.project))
+        data = json.loads(self.snapshots()[0].read_text())
+        self.assertEqual(data["plan"], ["a-mcp-literal-secret"])
+        plan = out[out.index(hc.PLAN_HEADING) : out.index(hc.IMPROVE_HEADING) if hc.IMPROVE_HEADING in out else None]
+        self.assertIn("(not scored)", plan)
+
+    def test_closure_is_shown_on_the_next_run_for_scored_and_advisory_items(self):
+        self.write(self.project / ".mcp.json", json.dumps({"mcpServers": {"s": {"env": {"API_KEY": "abc"}}}}))
+        self.write(self.project / "CLAUDE.md", self.lines(250))
+        self.write(self.home / ".claude" / "settings.json", json.dumps({"permissions": {"deny": ["Read(./.env)"]}}))
+        self.run_check("--weekly", str(self.project), today="2026-12-01")
+        first = json.loads(self.snapshots()[0].read_text())["plan"]
+        self.assertEqual(first[:1], ["c3"])
+        self.assertIn("a-mcp-literal-secret", first + ["a-mcp-literal-secret"])
+        # Close check 3 and the MCP secret, leave the rest.
+        self.write(self.project / "CLAUDE.md", "Run npm test.\n")
+        self.write(self.project / ".mcp.json", json.dumps({"mcpServers": {"s": {"env": {"API_KEY": "${API_KEY}"}}}}))
+        _, out, _ = self.run_check("--weekly", str(self.project), today="2026-12-08")
+        plan = out[out.index(hc.PLAN_HEADING) :]
+        self.assertIn("Last week's plan (2026-12-01):", plan)
+        self.assertIn("(check 3)", plan.split("Last week's plan")[1].split("\n\n")[0])
+        self.assertRegex(plan, r"Closed: .*check 3")
+        ids = hc.plan_of(json.loads(self.snapshots()[-1].read_text()))
+        self.assertNotIn("c3", ids)
+
+    def test_closure_words_for_every_case(self):
+        results = [dict(r, outcome="passed") for r in self.results()]
+        results[4]["outcome"] = "failed"
+        results[5]["outcome"] = "not_counted"
+        advisory = [{"id": "a-skill-long"}]
+        rows = hc.plan_closure(["c1", "c5", "c6", "a-skill-long", "a-mcp-invalid", "a-unknown"], results, advisory)
+        self.assertEqual([w for _i, w in rows], ["Closed", "Still open", "Can't tell", "Still open", "Closed", "Can't tell"])
+
+    def test_a_round_one_snapshot_without_a_plan_is_still_read(self):
+        self.run_check("--weekly", str(self.project), today="2026-12-01")
+        path = self.snapshots()[0]
+        data = json.loads(path.read_text())
+        del data["plan"]
+        path.write_text(json.dumps(data))
+        self.assertTrue(hc.valid_snapshot(data))
+        self.assertEqual(hc.plan_of(data), [])
+        _, out, _ = self.run_check("--weekly", str(self.project), today="2026-12-08")
+        self.assertIn("Fixed since 2026-12-01", out)
+        self.assertNotIn("Last week's plan", out)
+
+    def test_plan_of_ignores_a_malformed_key(self):
+        for bad in ("c1", [1], ["c1", "x y"], ["c1"] * 4, {"a": 1}, ["../etc"], None):
+            self.assertEqual(hc.plan_of({"plan": bad}), [], bad)
+        self.assertEqual(hc.plan_of({"plan": ["c3", "a-mcp-invalid"]}), ["c3", "a-mcp-invalid"])
+        self.assertEqual(hc.plan_of({}), [])
+
+    def test_a_malformed_plan_key_does_not_make_the_snapshot_invalid(self):
+        self.run_check("--weekly", str(self.project), today="2026-12-01")
+        data = json.loads(self.snapshots()[0].read_text())
+        data["plan"] = "junk"
+        self.assertTrue(hc.valid_snapshot(data))
+
+    def test_the_pdf_shows_the_plan(self):
+        self.run_check("--weekly", str(self.project))
+        shown = pdf_text((self.root / "r.pdf").read_bytes())
+        self.assertIn(hc.PLAN_HEADING, shown)
+        self.assertIn("shared folder", shown)
+
+    def test_a_clean_setup_has_an_empty_plan(self):
+        results = [dict(r, outcome="passed", found=["x"], change=[]) for r in self.results()]
+        text = hc.render_text(["/x"], results, plan={"items": [], "closure": [], "last_date": None})
+        self.assertIn("Nothing open this week", text)
 
 
 if __name__ == "__main__":

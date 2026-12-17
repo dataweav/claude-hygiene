@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-PAGES = [REPO / "ONBOARDING.md", REPO / "rolepack" / "START.md"]
+PAGES = [REPO / "ONBOARDING.md", REPO / "rolepack" / "START.md", REPO / "rolepack" / "CHECK.md"]
 
 # Copied from the Academy list that was read on 2026-12-17. Add a link here only after you have opened it.
 ALLOWED = {
@@ -75,7 +75,41 @@ class OnboardingDocsTest(unittest.TestCase):
                      "Delegation, Description, Discernment and Diligence", "Diligence signal"):
             self.assertIn(part, source)
         self.assertNotIn("69", source)
+        for url in ("claude-enterprise-administrator-guide", "claude-enterprise-end-user-rollout-kit",
+                    "building-ai-fluent-organizations"):
+            self.assertNotIn(url, source)
         self.assertNotIn("\u2014", source)
+
+    def test_it_says_owner_not_manager_and_puts_the_solo_path_first(self):
+        source = text(REPO / "ONBOARDING.md")
+        self.assertIn("owner", source)
+        self.assertNotRegex(source.lower(), r"manager")
+        solo = source.index("python3 hygiene_check.py --weekly")
+        owner = source.index("When you are 3 or more")
+        self.assertLess(solo, owner)
+        self.assertLess(source.index("--me <email>"), owner)
+        self.assertLess(owner, source.index("--team <shared folder>"))
+        self.assertIn("Your plan this week", source)
+        self.assertIn("Closed", source)
+        self.assertIn("Still open", source)
+        self.assertIn("Nothing sends nudges by itself yet.", source)
+        self.assertIn('"Closed", "Still open" or "Can\'t tell"', source)
+        self.assertNotIn("the owner view names a person only to say who can help", source)
+        self.assertIn("the setup view names a person only as someone who can help", source)
+        self.assertIn("accepting nearly every change and cost per active day, worded as a check-in", source)
+        self.assertIn("The usage view shows each of last week's top 3 as closed or still open.", source)
+
+    def test_it_has_the_who_sees_what_table(self):
+        source = text(REPO / "ONBOARDING.md")
+        self.assertIn("## Who sees what", source)
+        table = source.split("## Who sees what", 1)[1].split("\n## ", 1)[0]
+        rows = [line for line in table.splitlines() if line.startswith("|")]
+        self.assertGreaterEqual(len(rows), 4)
+        self.assertIn("Nobody sees", rows[0])
+        self.assertIn("personal skill names", table)
+        self.assertIn("settings values", table)
+        self.assertIn("Team totals per area, the top 3 gaps and how many people have each", table)
+        self.assertNotIn("Scores per area, open checks", table)
 
 
 if __name__ == "__main__":

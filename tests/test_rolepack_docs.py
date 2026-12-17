@@ -218,7 +218,7 @@ def pack_errors(pack):
 
 class PromptShapeTest(unittest.TestCase):
     def test_each_prompt_file_has_exactly_one_text_block(self):
-        for name in ("SWEEP.md", "INTERVIEW.md", "START.md"):
+        for name in ("SWEEP.md", "INTERVIEW.md", "START.md", "CHECK.md", "EVALS.md"):
             with self.subTest(file=name):
                 self.assertEqual(len(text_blocks(read(name))), 1)
 
@@ -463,7 +463,8 @@ class StartPromptTest(unittest.TestCase):
     def test_the_block_is_short(self):
         # The JSON skeleton is about 150 words of the total.
         # 1050 before the build rules of SCHEMA.md were written into the block; 1200 is 150 words more.
-        self.assertLess(len(self.raw.split()), 1200)
+        # 1260 after the stop rule and the review step were added (1247 words).
+        self.assertLess(len(self.raw.split()), 1300)  # 1300 after the 9-step rule and the merge check were stated (1285 words)
 
     def test_it_states_the_build_rules_inline_and_does_not_send_claude_to_a_file(self):
         self.assertNotIn("follow SCHEMA.md", self.block)
@@ -484,6 +485,156 @@ class StartPromptTest(unittest.TestCase):
             "at most 1024 characters",
         ):
             self.assertIn(part, self.block)
+
+
+STOP_RULE = 'Never guess when a source is missing or a step fails: stop and ask me'
+SOURCES = {
+    "https://www.anthropic.com/engineering/building-effective-agents",
+    "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents",
+    "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices",
+    "https://code.claude.com/docs/en/sub-agents",
+    "https://academy.claude.com/tutorials/one-request-a-workflow-or-an-agent",
+}
+BANNED = r"\b(command|skill|hook|mcp)\b"
+
+
+class StopRuleAndCheckpointTest(unittest.TestCase):
+    def test_both_prompts_end_anti_jobs_with_the_stop_rule(self):
+        for name in ("START.md", "INTERVIEW.md"):
+            with self.subTest(file=name):
+                block = flat(prompt(name))
+                self.assertIn('the last line is always "%s"' % STOP_RULE if name == "START.md"
+                              else 'The last line is always "%s"' % STOP_RULE, block)
+                self.assertIn("ask me which to merge", block)
+
+    def test_both_prompts_make_the_step_before_it_leaves_a_review_step_of_the_person(self):
+        for name in ("START.md", "INTERVIEW.md"):
+            with self.subTest(file=name):
+                block = flat(prompt(name))
+                self.assertIn("someone other than me, the step before it leaves is a review step I do", block)
+                self.assertIn("skill null", block)
+                self.assertIn("merge the review into", block)
+                self.assertIn("if none of the 9 is mine, the last skill step becomes a step I do", block)
+                self.assertIn("yes-or-no style check and does not count", block)
+
+    def test_the_stop_rule_fits_the_schema_limits(self):
+        line = STOP_RULE
+        self.assertTrue(line.startswith("Never"))
+        self.assertLessEqual(len(line), 120)
+        self.assertEqual(pack_errors(self.pack_with(line)), [])
+
+    def pack_with(self, line):
+        pack = json.loads(SAMPLE.read_text(encoding="utf-8"))
+        pack["role"]["anti_jobs"] = pack["role"]["anti_jobs"][:4] + [line]
+        return pack
+
+
+class CheckAndEvalsPromptTest(unittest.TestCase):
+    def setUp(self):
+        self.raw = {name: prompt(name) for name in ("CHECK.md", "EVALS.md")}
+        self.block = {name: flat(raw) for name, raw in self.raw.items()}
+
+    def each(self):
+        for name, block in self.block.items():
+            with self.subTest(file=name):
+                yield name, block
+
+    def test_each_gives_the_start_notice_and_waits_for_a_yes(self):
+        for name, block in self.each():
+            first = block[:block.index("Then wait for my yes.")]
+            self.assertIn("judged by an AI", first)
+            self.assertIn("goes to the model provider", first)
+            self.assertIn("Then wait for my yes. If I do not say yes, stop.", block)
+
+    def test_each_reads_only_after_a_yes_and_never_overwrites(self):
+        for name, block in self.each():
+            if name == "CHECK.md":
+                self.assertIn("read one file, role-pack.json, only after my yes", block)
+                self.assertIn("read role-pack.json and nothing else", block)
+                self.assertIn("You change nothing and write no file.", block)
+                self.assertNotIn("Shall I write", block)
+            else:
+                self.assertIn("each only after my yes", block)
+                self.assertIn("and read it only after my yes", block)
+                self.assertIn("Skip any file that does not exist.", block)
+                for note in ("role-notes.md", "role-baseline.md", "role-pack.json"):
+                    self.assertIn(note, block)
+                self.assertIn('"Shall I write these to role-evals.md in the current folder?"', block)
+                self.assertLess(block.index("Shall I write these to role-evals.md"),
+                                block.index("Write the file only after my yes."))
+                self.assertIn("Never overwrite a file.", block)
+                self.assertIn("If role-evals.md is there, tell me and stop.", block)
+                self.assertIn("Write only role-evals.md", block)
+                self.assertIn("Never write inside .claude/ or ~/.claude/.", block)
+
+    def test_each_uses_plain_words_and_no_banned_word_in_a_question(self):
+        for name, block in self.each():
+            self.assertIn("Use plain words with me", block)
+            for question in re.findall(r'"(Shall I[^"]*|Should the agent[^"]*)"', self.raw[name]):
+                self.assertNotRegex(question.lower(), BANNED)
+        self.assertIn("Do not use the words command, skill, hook or MCP in a question to me.",
+                      self.block["EVALS.md"])
+        self.assertIn("Ask me nothing, except the yes above.", self.block["CHECK.md"])
+
+    def test_check_prints_a_short_table_with_one_next_step_per_improve_row(self):
+        block = self.block["CHECK.md"]
+        self.assertIn("at most 8 rows", block)
+        self.assertIn('The Result is "Pass" or "Improve".', block)
+        self.assertIn('An "Improve" row has exactly one next step', block)
+        rules = re.findall(r"(?:^|\s)(\d)\. [A-Z]", block[block.index("The rules, in this order:"):
+                                                          block.index("Judge only")])
+        self.assertLessEqual(len(rules), 8)
+        self.assertEqual(rules, [str(n) for n in range(1, len(rules) + 1)])
+        for part in ("Simplest thing", "1,024 characters", "Stop rule", "Review checkpoint", "Clear steps"):
+            self.assertIn(part, block)
+        self.assertEqual(len(rules), 6)
+        self.assertIn("6 rules", read("CHECK.md").split("````")[0])
+        self.assertNotIn('speaks as "I" or "you"', block)
+        self.assertIn('Do not mark "Improve" for the word "you"', block)
+        self.assertIn("EVALS.md drafts", block)
+        self.assertLess(block.index("The rules, in this order:"), block.index("Change this first:"))
+        self.assertIn("To make changes from your notes, use NEXT.md.", block)
+        self.assertIn("Do not make any change yourself", block)
+
+    def test_evals_asks_for_outcome_cases_and_does_not_run_them(self):
+        block = self.block["EVALS.md"]
+        for part in ("Name:", "Input:", "A good result:", "From:"):
+            self.assertIn(part, block)
+        self.assertIn("two colleagues would agree on pass or fail", block)
+        self.assertIn("Grade the result, not the path.", block)
+        self.assertIn("20 to 50 cases", block)
+        self.assertIn("Say first what exists", block)
+        self.assertIn("Do not run the cases, and do not run any step of the pack.", block)
+
+    def test_the_why_parts_cite_only_the_fixed_sources_and_say_the_date_once(self):
+        for name in ("CHECK.md", "EVALS.md"):
+            with self.subTest(file=name):
+                source = read(name)
+                urls = set(re.findall(r"https?://[^\s)\]>\"'`]+", source))
+                self.assertTrue(urls)
+                self.assertLessEqual(urls, SOURCES)
+                self.assertEqual(source.count("2026-12-17"), 1)
+                self.assertNotIn("\u2014", source)
+                self.assertIn("were not checked by us beyond that" if name == "CHECK.md" else "not checked by us beyond that",
+                              flat(source))
+        for url in SOURCES - {"https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"}:
+            self.assertIn(url, read("CHECK.md"))
+        self.assertIn("https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents", read("EVALS.md"))
+
+    def test_the_readme_lists_the_new_prompts_in_order(self):
+        readme = read("README.md")
+        table = readme.split("## What is here", 1)[1].split("## How to use it", 1)[0]
+        for name in ("CHECK.md", "EVALS.md"):
+            self.assertIn("| `%s` |" % name, table)
+        path = readme.split("The careful path", 1)[1].split("## For people", 1)[0]
+        order = [path.index(n) for n in ("INTERVIEW.md", "CHECK.md", "role-packs/BUILD.md", "role-notes.md",
+                                         "EVALS.md", "NEXT.md")]
+        self.assertEqual(order, sorted(order))
+
+    def test_no_prompt_file_uses_an_em_dash(self):
+        for name in ("START.md", "INTERVIEW.md", "CHECK.md", "EVALS.md", "README.md"):
+            with self.subTest(file=name):
+                self.assertNotIn("\u2014", read(name))
 
 
 class SchemaAndSampleTest(unittest.TestCase):

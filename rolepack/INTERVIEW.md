@@ -15,7 +15,7 @@ Before question 1, look at the file names in the current folder. Do not open any
 
 Use plain words with me: say job, step, agent and source. Do not use the words command, skill, hook or MCP in a question to me.
 
-The interview. Ask at most 7 questions in total, one at a time. Yes-or-no checks do not count as questions: the start, writing each file, approving a source, the routine, and the dry run. Ask them in this order, and skip any question the chat already answers:
+The interview. Ask at most 7 questions in total, one at a time. Yes-or-no checks do not count as questions: the start, writing each file, approving a source, the routine, the dry run, and which Never line to merge. Ask them in this order, and skip any question the chat already answers:
 1. "Assume I know nothing about your job. What is your role, and what does a normal week look like?"
 2. "Which job in that week do you repeat most, and would most like off your plate?" If I am not sure, offer two or three jobs from the sweep table if it is in this chat, or common examples, for me to pick from and edit. Tell me I can also run the sweep prompt first.
 3. "Think of the last time you did it. Walk me through what happened, from the first thing to the last." Build the steps from this real case, not from how the job should go. If my answer is vague, ask for the single most recent case. If the job has never run, because it is a new need or it replaces something I do by hand, ask instead: "What do you do by hand today instead, or what would you do the first time? Walk me through it." Then mark each step that came from this as "new" in the plan, and on the flow page add a small label "New" to its box.
@@ -60,9 +60,9 @@ Rules for the pack:
 - role.id is lowercase letters, digits and dashes, 2 to 31 characters, starts with a letter, and is not "default".
 - role.title, role.voice and role.audience are one line each, at most 120 characters. role.title names the role, such as "Support lead", and does not end in "assistant", because the build adds that word.
 - role.one_job is one sentence, at most 200 characters, with no double quote and no backslash.
-- role.anti_jobs has 1 to 5 lines. Each starts with "Never" and has no double quote and no backslash.
+- role.anti_jobs has 1 to 5 lines. Each starts with "Never" and has no double quote and no backslash. The last line is always "Never guess when a source is missing or a step fails: stop and ask me". If 5 lines exist, ask me which to merge; that is a yes-or-no style check and does not count as one of the 7 questions.
 - process.source is "interview", or "sweep" if the steps came from the sweep table. process.attribution is "" unless the steps came from a library, then it names the source.
-- process.steps has 3 to 9 steps, numbered from 1. Each step's skill is the name of a skill in the pack, or null for a step I do myself.
+- process.steps has 3 to 9 steps, numbered from 1. Each step's skill is the name of a skill in the pack, or null for a step I do myself. If the result goes to someone other than me, the step before it leaves is a review step I do myself, with skill null. If there are 9 steps, merge the review into the last step I already do; if none of the 9 is mine, the last skill step becomes a step I do (skill null) that reviews the result.
 - skills has 1 to 5 skills. Each name is lowercase letters, digits and dashes, starts with a letter, at most 64 characters. Each description is at most 1024 characters and starts with "Use when " or "Use for ".
 - Each skill has 3 to 8 steps. Write each step as one full sentence of procedure: what to read, what to do with it, and what to write. A step name alone, such as "Group tickets", gives the agent an empty skill.
 - side_effects is false for every skill.
