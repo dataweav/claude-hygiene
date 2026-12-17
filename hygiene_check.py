@@ -8,7 +8,7 @@ folders it is given. It changes no setup file and sends nothing.
     python3 hygiene_check.py ~/work/a ~/work/b
     python3 hygiene_check.py --weekly   # also saves a small snapshot and shows your progress
     python3 hygiene_check.py --nudge    # a short message to paste into team chat
-    python3 hygiene_check.py --team DIR # a team view of a folder of snapshots
+    python3 hygiene_check.py --team DIR # a team view of a folder of snapshots (--team-min N, default 3)
 
 It prints the result and saves the same result as a PDF report. That PDF is the only file it
 writes by default. With --weekly it writes one more file: a small snapshot (numbers and check
@@ -1967,7 +1967,43 @@ def _map_pdf_blocks(structure, bullet):
     return [(styles[kind], text, bullet if kind == "step" else None) for kind, text in _map_rows(structure)]
 
 
-def render_text(folders, results, structure=None, progress=None):
+SHOWN_ABOVE = "The fix prompt and what was found are shown above."
+
+
+def _plan_pdf_blocks(plan, bullet):
+    blocks = [("heading", PLAN_HEADING, None)]
+    if plan["closure"]:
+        blocks.append(("label", "Last week's plan (%s)" % plan["last_date"], None))
+        blocks += [("item", "%s: %s" % (word, _plan_title(i) or i), bullet) for i, word in plan["closure"]]
+    if not plan["items"]:
+        blocks.append(("line", "Nothing open this week, so there is no plan to follow.", None))
+    for number, item in enumerate(plan["items"], 1):
+        blocks.append(("check", "%d. %s" % (number, item["title"]), None))
+        if item["source"]:
+            blocks.append(("source", "Source: " + item["source"], None))
+        blocks.append(("label", PASTE_LABEL, None))
+        blocks += [("item", line, None) for line in _prompt_lines(item["prompt"])]
+        blocks.append(("item", FOUND_LABEL, None))
+        blocks += [("item", line, bullet) for line in item["found"]]
+    blocks.append(("source", SNAPSHOT_HOLDS, None))
+    return blocks
+
+
+def _advisory_pdf_blocks(advisory, plan_ids, bullet):
+    blocks = [("heading", ADVISORY_HEADING, None), ("source", ADVISORY_NOTE, None)]
+    for item in advisory:
+        blocks += [("check", item["title"], None), ("source", "Source: " + item["source"], None)]
+        if item["id"] in plan_ids:
+            blocks.append(("line", "Its fix prompt is in your plan above.", None))
+            continue
+        blocks.append(("label", PASTE_LABEL, None))
+        blocks += [("item", line, None) for line in _prompt_lines(item["prompt"])]
+        blocks.append(("item", FOUND_LABEL, None))
+        blocks += [("item", line, bullet) for line in item["found"]]
+    return blocks
+
+
+def render_text(folders, results, structure=None, progress=None, advisory=None, plan=None):
     failed, skipped, passed = (_with_outcome(results, name) for name in ("failed", "not_counted", "passed"))
     total = score(results)
 
@@ -1984,16 +2020,28 @@ def render_text(folders, results, structure=None, progress=None):
     if progress:
         lines += ["", PROGRESS_HEADING] + ["  " + row for row in progress]
 
+    advisory = advisory or []
+    if plan is not None:
+        lines += ["", PLAN_HEADING] + ["  " + row if row else row for row in plan_rows(plan["items"], plan["closure"], plan["last_date"])]
+        shown = {item["id"] for item in plan["items"]}
+    elif failed:
+        shown = {"c%d" % failed[0]["number"]}
+    else:
+        shown = set()
     if failed:
-        first = failed[0]
-        lines += ["", START_HEADING, "%s (check %d)" % (first["title"], first["number"])]
-        lines += ["  " + row if row else row for row in _fix_rows(first)]
+        if plan is None:
+            first = failed[0]
+            lines += ["", START_HEADING, "%s (check %d)" % (first["title"], first["number"])]
+            lines += ["  " + row if row else row for row in _fix_rows(first)]
         lines += ["", IMPROVE_HEADING]
         for r in failed:
             lines += ["", "Check %d. %s" % (r["number"], r["title"]), "  Change:"]
             lines += ["    - %s" % item for item in r["change"]]
             lines.append("  Source: %s" % r["source"])
-            lines += ["  " + row if row else row for row in _fix_rows(r)]
+            if "c%d" % r["number"] in shown:
+                lines.append("  " + SHOWN_ABOVE)
+            else:
+                lines += ["  " + row if row else row for row in _fix_rows(r)]
         lines += ["", RERUN_LINE]
     elif total["counted"]:
         lines += ["", NOTHING_TO_IMPROVE]
@@ -2003,6 +2051,11 @@ def render_text(folders, results, structure=None, progress=None):
         lines += ["  Check %d. %s: %s" % (r["number"], r["title"], r["reason"]) for r in skipped]
     if passed:
         lines += ["", "Passed: " + ", ".join("%d (%s)" % (r["number"], r["short"]) for r in passed)]
+    if advisory:
+        lines += ["", ADVISORY_HEADING, "  " + ADVISORY_NOTE]
+        for item in advisory:
+            lines.append("")
+            lines += ["  " + row for row in _advisory_rows(item, item["id"] not in shown)]
     if structure is not None:
         lines += _map_text_lines(structure)
     lines += _evidence_text_lines()
@@ -2114,7 +2167,7 @@ def _fix_pdf_blocks(r, bullet):
     return blocks + [("item", item, bullet) for item in r["found"]]
 
 
-def _pdf_blocks(folders, results, today, structure=None, advice=None, progress=None):
+def _pdf_blocks(folders, results, today, structure=None, advice=None, progress=None, advisory=None, plan=None):
     """The report as (style, text, mark) rows. A mark is drawn in the margin beside the first line."""
     failed, skipped = _with_outcome(results, "failed"), _with_outcome(results, "not_counted")
     bullet = ("\u2022", BLACK, False)
@@ -2131,10 +2184,17 @@ def _pdf_blocks(folders, results, today, structure=None, advice=None, progress=N
     if progress:
         blocks.append(("heading", PROGRESS_HEADING, None))
         blocks += [("line", row, None) for row in progress]
-    if failed:
+    advisory = advisory or []
+    if plan is not None:
+        blocks += _plan_pdf_blocks(plan, bullet)
+        shown = {item["id"] for item in plan["items"]}
+    elif failed:
+        shown = {"c%d" % failed[0]["number"]}
         blocks.append(("heading", START_HEADING, None))
         blocks.append(("check", "%s (check %d)" % (failed[0]["title"], failed[0]["number"]), None))
         blocks += _fix_pdf_blocks(failed[0], bullet)
+    else:
+        shown = set()
     blocks.append(("heading", "The checks", None))
     for r in results:
         word, colour = _STATUS[r["outcome"]]
@@ -2147,13 +2207,18 @@ def _pdf_blocks(folders, results, today, structure=None, advice=None, progress=N
             blocks.append(("label", "Change", None))
             blocks += [("item", item, bullet) for item in r["change"]]
             blocks.append(("source", "Source: %s" % r["source"], None))
-            blocks += _fix_pdf_blocks(r, bullet)
+            if "c%d" % r["number"] in shown:
+                blocks.append(("line", SHOWN_ABOVE, None))
+            else:
+                blocks += _fix_pdf_blocks(r, bullet)
         blocks.append(("line", RERUN_LINE, None))
     elif score(results)["counted"]:
         blocks.append(("line", NOTHING_TO_IMPROVE, None))
 
     if advice:
         blocks += _advice_pdf_blocks(advice)
+    if advisory:
+        blocks += _advisory_pdf_blocks(advisory, shown, bullet)
     if skipped:
         blocks.append(("heading", "Not counted", None))
         blocks += [("line", "Check %d. %s: %s" % (r["number"], r["title"], r["reason"]), None) for r in skipped]
@@ -2198,9 +2263,9 @@ def _pdf_pages(blocks):
     return [b"".join(page) for page in pages]
 
 
-def render_pdf(folders, results, today, structure=None, advice=None, progress=None):
+def render_pdf(folders, results, today, structure=None, advice=None, progress=None, advisory=None, plan=None):
     """The result as the bytes of a PDF file. The same input gives the same bytes."""
-    streams = _pdf_pages(_pdf_blocks(folders, results, today, structure, advice, progress))
+    streams = _pdf_pages(_pdf_blocks(folders, results, today, structure, advice, progress, advisory, plan))
     first_page = 5
     info = first_page + 2 * len(streams)
     kids = " ".join("%d 0 R" % (first_page + 2 * index) for index in range(len(streams)))
@@ -2231,6 +2296,363 @@ def render_pdf(folders, results, today, structure=None, advice=None, progress=No
     out += b"trailer\n<< /Size %d /Root 1 0 R /Info %d 0 R >>\n" % (len(objects) + 1, info)
     out += b"startxref\n%d\n%%%%EOF\n" % index_at
     return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# Also worth a look: advice from Anthropic's docs that a file read can check. Not scored.
+# ---------------------------------------------------------------------------
+# None of this enters the score, --json, --data or --evidence. These helpers only read.
+
+ADVISORY_HEADING = "Also worth a look (not scored)"
+ADVISORY_NOTE = "These come from Anthropic's docs. They add nothing to the score."
+DOCS_LABEL = "from Anthropic's docs, not checked by us"
+SKILL_LINE_LIMIT = 500
+SKILL_TEXT_LIMIT = 1536
+AGENT_NAME_LIMIT = 256
+AGENT_FILE_LIMIT = 500
+_SECRET_KEY = re.compile(r"token|key|secret|password|authorization", re.IGNORECASE)
+_MCP_NOTE = " Never print the value."
+
+_SKILL_DOC = "Anthropic, Extend Claude with skills, https://code.claude.com/docs/en/skills"
+_AGENT_DOC = "Anthropic, Create custom subagents, https://code.claude.com/docs/en/sub-agents"
+_MCP_DOC = "Anthropic, Connect Claude Code to tools via MCP, https://code.claude.com/docs/en/mcp"
+
+# (id, title, source, paste-in prompt), in the order they are shown.
+ADVISORY_INFO = (
+    (
+        "a-skill-long",
+        "A SKILL.md is over 500 lines",
+        _SKILL_DOC,
+        "Each skill listed below has a SKILL.md over 500 lines. For each one, move the detail into other files in "
+        "the same skill folder and point to them from SKILL.md, so SKILL.md stays under 500 lines. Keep every "
+        "fact." + _PLAN,
+    ),
+    (
+        "a-skill-desc-long",
+        "A skill description is too long",
+        _SKILL_DOC,
+        "Each skill listed below has a description and when_to_use that together are over 1,536 characters, and "
+        "the rest is cut in the skill list. For each one, shorten them to under 1,536 characters in total, with "
+        "what the skill does and when to use it first. Change nothing else in the skill." + _PLAN,
+    ),
+    (
+        "a-agent-frontmatter",
+        "A subagent file has a name or description problem",
+        _AGENT_DOC,
+        "Each subagent file listed below has a problem in its top block between the --- lines: a missing name or "
+        "description, or a name that starts with a dash, has a colon or is over 256 characters. Fix only that. "
+        "If you cannot tell what a name or description should be, ask me." + _PLAN,
+    ),
+    (
+        "a-agent-dup-name",
+        "Two subagent files share a name",
+        _AGENT_DOC,
+        "Each name listed below is used by more than one subagent file. Give each file its own name in the top "
+        "block between the --- lines. Ask me which file keeps the name. Change nothing else." + _PLAN,
+    ),
+    (
+        "a-mcp-invalid",
+        "A .mcp.json file is not valid JSON",
+        _MCP_DOC,
+        "Each .mcp.json listed below is not valid JSON, so Claude Code cannot use it. In each file, find the "
+        "mistake, such as a trailing comma or a comment, and fix only that." + _MCP_NOTE + _PLAN,
+    ),
+    (
+        "a-mcp-literal-secret",
+        "A .mcp.json file holds a secret as plain text",
+        _MCP_DOC,
+        "Each server and key listed below holds a plain value that looks like a secret. For each one, move the "
+        "value into an environment variable and write ${VAR} in .mcp.json in its place. Tell me the variable "
+        "names to set." + _MCP_NOTE + _PLAN,
+    ),
+)
+ADVISORY_IDS = tuple(item[0] for item in ADVISORY_INFO)
+
+
+def frontmatter_field(text, key):
+    """One field from a frontmatter block, folded values joined. None when the block or the field is missing."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    block = []
+    for line in lines[1:]:
+        if line.strip() in ("---", "..."):
+            break
+        block.append(line)
+    else:
+        return None
+    for index, line in enumerate(block):
+        match = re.match(re.escape(key) + r"\s*:(.*)$", line)
+        if not match:
+            continue
+        value = match.group(1).strip()
+        if value in ("", ">", "|", ">-", "|-", ">+", "|+"):
+            parts = []
+            for following in block[index + 1 :]:
+                if following.strip() and not following.startswith((" ", "\t")):
+                    break
+                parts.append(following.strip())
+            value = " ".join(part for part in parts if part)
+        return value.strip("\"'").strip()
+    return None
+
+
+def _agent_files(base):
+    """Every .md file under an agents folder, recursively, sorted. Links are not followed."""
+    found = []
+    if not _is_dir(base):
+        return found
+    for current, dirs, names in os.walk(base):
+        dirs.sort()
+        for name in sorted(names):
+            path = Path(current) / name
+            if name.endswith(".md") and _is_file(path) and not os.path.islink(path):
+                found.append(path)
+        if len(found) >= AGENT_FILE_LIMIT:
+            break
+    return found[:AGENT_FILE_LIMIT]
+
+
+def _skill_problems(setup):
+    long_lines, long_text = [], []
+    skills = list(setup["user"]["skills"])
+    for project in setup["projects"]:
+        skills += project["skills"]
+    seen = set()
+    for skill in skills:
+        if skill["path"] in seen:
+            continue
+        seen.add(skill["path"])
+        text = read_text(skill["path"])
+        lines = count_lines(text)
+        if lines > SKILL_LINE_LIMIT:
+            long_lines.append("%s: %d lines (%s)" % (skill["name"], lines, skill["path"]))
+        size = len(frontmatter_field(text, "description") or "") + len(frontmatter_field(text, "when_to_use") or "")
+        if size > SKILL_TEXT_LIMIT:
+            long_text.append("%s: %d characters (%s)" % (skill["name"], size, skill["path"]))
+    return long_lines, long_text
+
+
+def _agent_problems(setup):
+    folders = [Path(setup["home"]) / ".claude" / "agents"]
+    folders += [Path(project["folder"]) / ".claude" / "agents" for project in setup["projects"]]
+    seen, names, problems = set(), {}, []
+    for folder in folders:
+        for path in _agent_files(folder):
+            if str(path) in seen:
+                continue
+            seen.add(str(path))
+            text = read_text(path)
+            name = frontmatter_name(text)
+            wrong = []
+            if not name:
+                wrong.append("no name")
+            elif name.startswith("-"):
+                wrong.append("the name starts with a dash")
+            elif ":" in name:
+                wrong.append("the name has a colon")
+            elif len(name) > AGENT_NAME_LIMIT:
+                wrong.append("the name is over %d characters" % AGENT_NAME_LIMIT)
+            if not frontmatter_field(text, "description"):
+                wrong.append("no description")
+            if wrong:
+                problems.append("%s: %s" % (path, ", ".join(wrong)))
+            if name:
+                names.setdefault(name, []).append(str(path))
+    dups = ["%s: used in %s" % (name, ", ".join(paths)) for name, paths in sorted(names.items()) if len(paths) > 1]
+    return problems, dups
+
+
+_VAR_PART = re.compile(r"\$\{[^}]*\}")
+_SCHEME_WORD = re.compile(r"^\s*(?:bearer|basic)\b", re.IGNORECASE)
+
+
+def _mcp_value_is_literal(value):
+    """True when something besides ${...} parts, whitespace and a leading Bearer or Basic is left."""
+    rest = _VAR_PART.sub("", value)
+    rest = _SCHEME_WORD.sub("", rest, count=1)
+    return bool(rest.strip())
+
+
+def _mcp_secret_keys(node, secret, name="", depth=0):
+    """Key names under a secret-looking key that hold a literal value. Nested objects and lists are walked."""
+    if depth > 20:
+        return []
+    found = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            hit = secret or bool(_SECRET_KEY.search(str(key)))
+            found += _mcp_secret_keys(value, hit, str(key), depth + 1)
+    elif isinstance(node, list):
+        for value in node:
+            found += _mcp_secret_keys(value, secret, name, depth + 1)
+    elif secret and _mcp_scalar_literal(node):
+        found.append(name)
+    return found
+
+
+def _mcp_scalar_literal(value):
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return isinstance(value, str) and bool(value) and _mcp_value_is_literal(value)
+
+
+def _mcp_problems(setup):
+    invalid, literal = [], []
+    for project in setup["projects"]:
+        path = Path(project["folder"]) / ".mcp.json"
+        if not _is_file(path) or os.path.islink(path):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            invalid.append("%s is not valid JSON" % path)
+            continue
+        servers = data.get("mcpServers") if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            invalid.append("%s does not hold a JSON object" % path)
+            continue
+        if not isinstance(servers, dict):
+            continue
+        for server, config in sorted(servers.items()):
+            if not isinstance(config, dict):
+                continue
+            for field in ("env", "headers"):
+                values = config.get(field)
+                if not isinstance(values, dict):
+                    continue
+                for key in sorted(set(_mcp_secret_keys(values, False))):
+                    literal.append("server %s, %s key %s (%s)" % (server, field, key, path))
+    return invalid, literal
+
+
+def advisory_items(setup):
+    """The advisory findings as dicts (id, title, found, prompt, source), in a fixed order. Only ids with a hit."""
+    long_lines, long_text = _skill_problems(setup)
+    frontmatter, dups = _agent_problems(setup)
+    invalid, literal = _mcp_problems(setup)
+    hits = {
+        "a-skill-long": long_lines,
+        "a-skill-desc-long": long_text,
+        "a-agent-frontmatter": frontmatter,
+        "a-agent-dup-name": dups,
+        "a-mcp-invalid": invalid,
+        "a-mcp-literal-secret": literal,
+    }
+    items = []
+    for item_id, title, source, prompt in ADVISORY_INFO:
+        if hits[item_id]:
+            items.append(
+                {"id": item_id, "title": title, "found": hits[item_id], "prompt": prompt, "source": "%s (%s)" % (source, DOCS_LABEL)}
+            )
+    return items
+
+
+def _advisory_title(item_id):
+    for known, title, _source, _prompt in ADVISORY_INFO:
+        if known == item_id:
+            return title
+    return None
+
+
+def _advisory_rows(item, show_prompt=True):
+    rows = [item["title"], "Source: " + item["source"]]
+    if not show_prompt:
+        return rows + ["Its fix prompt is in your plan above."]
+    return rows + _paste_rows(item["prompt"], item["found"])
+
+
+def _paste_rows(prompt, found):
+    return [PASTE_LABEL] + _prompt_lines(prompt) + [FOUND_LABEL] + ["- " + line for line in found]
+
+
+# ---------------------------------------------------------------------------
+# Your plan this week: at most three gaps, one next step each
+# ---------------------------------------------------------------------------
+
+PLAN_HEADING = "Your plan this week"
+PLAN_SIZE = 3
+_PLAN_ID = re.compile(r"^(c\d{1,2}|a-[a-z-]{1,30})$")
+SNAPSHOT_HOLDS = (
+    "This week's snapshot holds your scores, the check names and the ids of this plan. It holds no file text and no "
+    "folder paths. It leaves this machine only if you save it to a shared folder."
+)
+
+
+def build_plan(results, advisory):
+    """At most three items: scored failures first, in report order, then advisory ones."""
+    items = []
+    for r in _with_outcome(results, "failed"):
+        items.append(
+            {
+                "id": "c%d" % r["number"],
+                "title": "%s (check %d)" % (r["title"], r["number"]),
+                "prompt": fix_prompt(r["number"]),
+                "found": r["found"],
+                "source": None,
+            }
+        )
+    for item in advisory:
+        items.append(dict(item, title="%s (not scored)" % item["title"]))
+    return items[:PLAN_SIZE]
+
+
+def plan_of(snapshot):
+    """The plan ids a snapshot holds. An empty list when there are none or the key is malformed."""
+    try:
+        plan = snapshot.get("plan")
+    except AttributeError:
+        return []
+    if not isinstance(plan, list) or len(plan) > PLAN_SIZE:
+        return []
+    if not all(isinstance(item, str) and _PLAN_ID.match(item) for item in plan):
+        return []
+    return list(plan)
+
+
+def _plan_title(plan_id):
+    if plan_id.startswith("c"):
+        number = int(plan_id[1:])
+        return "%s (check %d)" % (CHECKS[number - 1][0], number) if 1 <= number <= len(CHECKS) else None
+    title = _advisory_title(plan_id)
+    return "%s (not scored)" % title if title else None
+
+
+def plan_closure(last_plan, results, advisory):
+    """(id, word) for each id of last week's plan. Closed, Still open, or Can't tell."""
+    outcomes = {"c%d" % r["number"]: r["outcome"] for r in results}
+    open_now = {item["id"] for item in advisory}
+    rows = []
+    for plan_id in last_plan:
+        if plan_id in outcomes:
+            word = {"passed": "Closed", "failed": "Still open"}.get(outcomes[plan_id], "Can't tell")
+        elif plan_id in ADVISORY_IDS:
+            word = "Still open" if plan_id in open_now else "Closed"
+        else:
+            word = "Can't tell"
+        rows.append((plan_id, word))
+    return rows
+
+
+def plan_rows(plan, closure, last_date):
+    """The plan section as lines (without the heading)."""
+    rows = []
+    if closure:
+        rows.append("Last week's plan (%s):" % last_date)
+        for plan_id, word in closure:
+            rows.append("  %s: %s" % (word, _plan_title(plan_id) or plan_id))
+        rows.append("")
+    if not plan:
+        rows.append("Nothing open this week, so there is no plan to follow.")
+    for number, item in enumerate(plan, 1):
+        rows.append("%d. %s" % (number, item["title"]))
+        if item["source"]:
+            rows.append("  Source: " + item["source"])
+        rows += ["  " + row for row in _paste_rows(item["prompt"], item["found"])]
+    rows += ["", SNAPSHOT_HOLDS]
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -2268,9 +2690,9 @@ def _checks_passed(passed, counted):
     return "%d of %d %s passed" % (passed, counted, "check" if counted == 1 else "checks")
 
 
-def make_snapshot(folders, results, structure, today, name):
+def make_snapshot(folders, results, structure, today, name, plan=None):
     areas = {area: {"passed": passed, "counted": counted} for area, passed, counted in area_scores(results)}
-    return {
+    snapshot = {
         "schema": SNAPSHOT_SCHEMA,
         "date": today,
         "name": name or "",
@@ -2283,6 +2705,9 @@ def make_snapshot(folders, results, structure, today, name):
             for r in results
         ],
     }
+    if plan is not None:
+        snapshot["plan"] = list(plan)
+    return snapshot
 
 
 def snapshot_path(directory, setup, today, name):
@@ -2450,74 +2875,112 @@ def team_people(snapshots):
     return rows
 
 
-def render_team(directory, snapshots, skipped, today=None):
+TEAM_MIN = 3
+WHO_SEES_WHAT = (
+    "Who sees what: the owner sees team totals and open gaps. File text, folder paths and settings values "
+    "never leave a person's machine."
+)
+PERSONAL_COMMAND = "python3 hygiene_check.py --weekly --name YOUR_NAME YOUR_PROJECT_FOLDER"
+
+
+def _person_id(row):
+    """One person for counting. A named person is their name. Each unnamed setup is its own person."""
+    _person, _label, items = row
+    last = items[-1]
+    return last["name"] if last["name"] else "\0unnamed:%s" % last["setup_id"]
+
+
+def _gap_rows(number, rows_in, failing, closed, named_passing):
+    """One gap of the owner view: how many people have it, how many closed it, who can help, the nudge."""
+    people = {_person_id(row) for row in rows_in}
+    title, area = CHECKS[number - 1][0], check_area(number)
+    candidates = named_passing - failing
+    helper = None
+    if len(failing) >= 2 and candidates:
+        helper = min(candidates, key=lambda name: hashlib.sha256(("%d:%s" % (number, name)).encode("utf-8")).hexdigest())
+    rows = [
+        "%s (%s)" % (title, area),
+        "  %d of %s have this open. %s closed it since their previous snapshot."
+        % (len(failing), _plural(len(people), "person", "people"), _plural(len(closed), "person", "people")),
+    ]
+    if len(failing) >= 2:
+        rows.append("  Can help: %s" % (helper or "nobody named yet"))
+    rows.append("  Nudge for everyone (paste into team chat):")
+    nudge = (
+        "Team setup check, one fix: %s. Each person gets the ready fix prompt by running "
+        "python3 hygiene_check.py --weekly in their own project folder." % title
+    )
+    if helper:
+        nudge += " %s can help if you get stuck." % helper
+    rows += ["    " + line for line in textwrap.wrap(nudge, PROMPT_WIDTH)]
+    return rows
+
+
+def render_team(directory, snapshots, skipped, today=None, team_min=TEAM_MIN):
+    """The owner view. It shows team totals and open gaps, never one person's score and never a person for a weakness."""
     today = today or datetime.date.today().isoformat()
-    lines = ["Team view: %s" % directory, ""]
+    lines = ["Team view: %s" % directory, WHO_SEES_WHAT, ""]
+    skipped_line = "%d .json file(s) were not snapshots and were skipped." % skipped
     if not snapshots:
-        lines.append("No snapshots found here yet.")
+        lines.append("No snapshots here yet.")
         lines.append("Each person runs the check with --weekly. Then put their snapshot files in this folder.")
         if skipped:
-            lines.append("%d .json file(s) were not snapshots and were skipped." % skipped)
+            lines.append(skipped_line)
         return lines
     cutoff = (datetime.date.fromisoformat(today) - datetime.timedelta(days=TEAM_DAYS)).isoformat()
     everyone = team_people(snapshots)
     rows_in = [row for row in everyone if row[2][-1]["date"] >= cutoff]
     old = [row for row in everyone if row[2][-1]["date"] < cutoff]
-    people = sorted({person for person, _label, _items in rows_in})
-    if rows_in:
-        rows = [("Person", "Date", "Score") + AREAS]
-        for _person, label, items in rows_in:
-            latest = items[-1]
-            total = latest["score"]
-            cells = [label[:40], latest["date"], "%d/%d" % (total["passed"], total["counted"])]
-            for area in AREAS:
-                info = latest["areas"][area]
-                cells.append("%d/%d" % (info["passed"], info["counted"]) if info["counted"] else "-")
-            rows.append(tuple(cells))
-        widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
-        lines += ["  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip() for row in rows]
-        lines.append("(n/m is passed of counted; - is not counted)")
-    else:
+    people = sorted({_person_id(row) for row in rows_in})
+    if not rows_in:
         lines.append("No snapshot is from the last %d days." % TEAM_DAYS)
     if old:
-        lines.append(
-            "Not counted, older than %d days: %s" % (TEAM_DAYS, ", ".join("%s (%s)" % (label[:40], items[-1]["date"]) for _p, label, items in old))
-        )
+        lines.append("%s older than %d days and not counted." % (_plural(len(old), "snapshot series is", "snapshot series are"), TEAM_DAYS))
+    unnamed = sum(1 for _p, _l, items in rows_in if not items[-1]["name"])
 
-    if rows_in:
-        failing = {}
-        for person, _label, items in rows_in:
+    if rows_in and len(people) < team_min:
+        lines += [
+            "The team view starts at %d people. This folder has %s from the last %d days, so there is no team table."
+            % (team_min, _plural(len(people), "person", "people"), TEAM_DAYS),
+            "Until then, each person's weekly run is their own plan.",
+            "To see your own plan, run: " + PERSONAL_COMMAND,
+        ]
+    elif rows_in:
+        lines += ["Team totals, from each person's latest snapshot (%s):" % _plural(len(people), "person", "people")]
+        for area in AREAS:
+            passed = counted = 0
+            for _person, _label, items in rows_in:
+                info = items[-1]["areas"][area]
+                passed, counted = passed + info["passed"], counted + info["counted"]
+            lines.append("  %s: %s" % (area, "%d of %d checks passed" % (passed, counted) if counted else "not counted"))
+
+        failing, closed, passing = {}, {}, {}
+        for row in rows_in:
+            person, items = _person_id(row), row[2]
             for number, outcome in _outcomes(items[-1]).items():
                 if outcome == "failed":
                     failing.setdefault(number, set()).add(person)
-        top = sorted(failing.items(), key=lambda pair: (-len(pair[1]), pair[0]))[:NUDGE_TOP]
-        lines += ["", "Most common fixes"]
-        if top:
-            lines += [
-                "  %d of %s: %s (%s)" % (len(who), _plural(len(people), "person", "people"), CHECKS[n - 1][0], check_area(n))
-                for n, who in top
-            ]
-        else:
-            lines.append("  No check is failing for anyone.")
-
-        lines += ["", "Improved since the previous snapshot"]
-        improved = []
-        for _person, label, items in rows_in:
+                elif outcome == "passed" and items[-1]["name"]:
+                    passing.setdefault(number, set()).add(person)
             if len(items) > 1:
-                fixed = compare_snapshots(items[-2], items[-1])[0]
-                if fixed:
-                    improved.append("  %s: fixed %s" % (label[:40], ", ".join(_short(n) for n in fixed)))
-        lines += improved or ["  No one has fixed something since their previous snapshot yet."]
-
-        lines += ["", "Message for team chat:", "  Team setup check: %s." % _plural(len(people), "person", "people")]
+                for number in compare_snapshots(items[-2], items[-1])[0]:
+                    closed.setdefault(number, set()).add(person)
+        top = sorted(failing.items(), key=lambda pair: (-len(pair[1]), pair[0]))[:NUDGE_TOP]
+        lines += ["", "Top gaps, one next step each"]
         if top:
-            lines.append("  Most common fixes:")
-            lines += ["  - %s (%s)" % (CHECKS[n - 1][0], check_area(n)) for n, _who in top]
+            for position, (number, who) in enumerate(top, 1):
+                rows = _gap_rows(number, rows_in, who, closed.get(number, set()), passing.get(number, set()))
+                lines += ["%d. %s" % (position, rows[0])] + rows[1:]
         else:
-            lines.append("  Every check that was counted passed.")
-        lines.append("  " + CLOSING_LINE)
+            lines.append("No check is failing for anyone.")
+    if rows_in and unnamed:
+        lines += [
+            "",
+            "%s no name, so nobody is named as a helper for them. Ask each person to add --name when they run --weekly."
+            % _plural(unnamed, "snapshot series has", "snapshot series have"),
+        ]
     if skipped:
-        lines += ["", "%d .json file(s) were not snapshots and were skipped." % skipped]
+        lines += ["", skipped_line]
     return lines
 
 
@@ -2565,6 +3028,13 @@ def main(argv=None, home=None, out=None, err=None, today=None):
     parser.add_argument(
         "--team", metavar="DIR", help="read the snapshots under DIR and print a team view; reads only and needs no project folder"
     )
+    parser.add_argument(
+        "--team-min",
+        metavar="N",
+        type=int,
+        default=TEAM_MIN,
+        help="with --team: the number of people from which the team view is shown (default %d)" % TEAM_MIN,
+    )
     args = parser.parse_args(argv)
 
     if args.evidence:
@@ -2578,13 +3048,18 @@ def main(argv=None, home=None, out=None, err=None, today=None):
         print("The name may use letters, digits, dash, underscore and dot only (up to 64): %s" % _visible(args.name), file=err)
         return 2
 
+    if args.team_min < 1:
+        print("--team-min must be 1 or more.", file=err)
+        return 2
+
     if args.team:
         team = Path(args.team).expanduser()
         if not _is_dir(team):
             print("Not a folder: %s" % team, file=err)
             return 2
         snapshots, skipped = collect_team(team)
-        out.write("\n".join(_visible(line) for line in render_team(team, snapshots, skipped, today or datetime.date.today().isoformat())) + "\n")
+        shown = render_team(team, snapshots, skipped, today or datetime.date.today().isoformat(), args.team_min)
+        out.write("\n".join(_visible(line) for line in shown) + "\n")
         return 0
 
     folders = []
@@ -2638,11 +3113,18 @@ def main(argv=None, home=None, out=None, err=None, today=None):
     structure = structure_map(home, setup)
     today = today or datetime.date.today().isoformat()
 
-    progress, saved_snapshot, last = None, None, None
+    advisory = advisory_items(setup)
+    progress, saved_snapshot, last, plan = None, None, None, None
     if weeks is not None:
-        snapshot = make_snapshot(names, results, structure, today, args.name)
+        items = build_plan(results, advisory)
+        snapshot = make_snapshot(names, results, structure, today, args.name, [item["id"] for item in items])
         earlier = earlier_snapshots(weeks, snapshot)
         progress = progress_rows(earlier, snapshot)
+        closure, last_date = [], None
+        if earlier:
+            last_date = earlier[-1]["date"]
+            closure = plan_closure(plan_of(earlier[-1]), results, advisory)
+        plan = {"items": items, "closure": closure, "last_date": last_date}
         if earlier:
             last = (earlier[-1]["date"], compare_snapshots(earlier[-1], snapshot)[0])
         target = snapshot_path(weeks, snapshot["setup_id"], today, args.name)
@@ -2660,13 +3142,13 @@ def main(argv=None, home=None, out=None, err=None, today=None):
         return 0
 
     try:
-        report.write_bytes(render_pdf(names, results, today, structure, advice, progress))
+        report.write_bytes(render_pdf(names, results, today, structure, advice, progress, advisory, plan))
         saved = "PDF report saved: %s" % report
     except OSError as error:
         saved = "The PDF report could not be saved to %s (%s)" % (report, type(error).__name__)
     if saved_snapshot:
         saved += "\n" + saved_snapshot
-    out.write(render_text(names, results, structure, progress) + "\n" + _visible(saved) + "\n")
+    out.write(render_text(names, results, structure, progress, advisory, plan) + "\n" + _visible(saved) + "\n")
     return 0
 
 

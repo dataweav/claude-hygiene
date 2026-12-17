@@ -34,19 +34,36 @@ It is a ladder, not a box. Everyone starts somewhere, and you can stop on any st
   - [One request, a workflow, or an agent](https://academy.claude.com/tutorials/one-request-a-workflow-or-an-agent) (tutorial, 10 min)
   - [Claude Code 101](https://academy.claude.com/courses/claude-code-101) (course, 1.5 hr)
 
-## If you look after a team
+## Your weekly plan (one person or a small team)
 
-You keep the team's setup healthy. You are often a user too, so find your own level above first. The weekly loop:
+Start here. You need no team and no owner.
 
-1. Each person runs the check once a week: `python3 hygiene_check.py --weekly --name <name> --weekly-dir <shared folder>`.
-2. You run `python3 hygiene_check.py --team <shared folder>`. It gives the team view and a ready nudge with the top 3 fixes, to paste into team chat.
-3. Each fix comes with a prompt that people paste into Claude to make it.
-4. Nobody marks anything done. Next week's run sees it.
-5. Each person's own weekly run shows their progress from week 1 to week 4. The team view shows who improved since their previous snapshot.
+1. Once a week, run `python3 hygiene_check.py --weekly --name <name> --weekly-dir <shared folder>`. Leave out `--weekly-dir` if you want the snapshot to stay on your machine.
+2. The report opens with "Your plan this week": your 3 gaps, each with a paste-in fix. Paste the fix into Claude to make it.
+3. Nobody marks anything done. Next week's run shows each of the 3 as "Closed", "Still open" or "Can't tell".
+4. To see your own use of Claude, run `python3 usage-tracking/report.py --events <file> --me <email>`. It shows only your rows and your signals, each with a next step.
 
-For usage, run `usage-tracking/report.py`. It shows a per-person skill pivot, shared skills that only one person uses, and people who accept nearly every change. Read `usage-tracking/REPORT.md` for how to read it.
+The snapshot holds check results and your plan as check ids, with no file text and no settings values. It leaves your machine only if you save it to a shared folder.
 
-Academy for managers:
+## When you are 3 or more: the optional owner view
+
+The owner keeps the team's setup healthy. The owner is often a user too, so find your own level above first. The team view is optional and starts at about 3 people. Under 3, it prints only a note, and each person's weekly run is their plan.
+
+1. The owner runs `python3 hygiene_check.py --team <shared folder>`. It shows team totals, the top 3 gaps, a ready nudge to paste into team chat, and who can help with each gap.
+2. For usage, the owner runs `python3 usage-tracking/report.py --events <file>`. It shows team totals, the top 3 signals, and a next step for each. Read `usage-tracking/REPORT.md` for how to read it.
+3. Next week the setup view shows how many people closed each gap. The usage view shows each of last week's top 3 as closed or still open.
+
+Nothing sends nudges by itself yet. The owner or the person pastes them. The wording is help, not ranking: the setup view names a person only as someone who can help. The usage view can also name a person for two signals, accepting nearly every change and cost per active day, worded as a check-in.
+
+## Who sees what
+
+| | Each person sees | The owner sees | Nobody sees |
+|---|---|---|---|
+| Setup checks | Everything about their own setup | Team totals per area, the top 3 gaps and how many people have each | File text, paths, settings values, prompts |
+| Usage | Their own rows, signals and personal skill names | Shared-skill usage, Claude's own adoption numbers, personal skills as a count only | Prompts and what was typed |
+| Nudges | The one meant for them | The ready text to paste | Nothing is sent for you |
+
+Academy for owners:
 - [The 4 Ds of AI Fluency - Behavioral Indicators](https://academy.claude.com/tutorials/the-4-ds-of-ai-fluency-behavioral-indicators) (tutorial, 5 min). The 4 Ds are Delegation, Description, Discernment and Diligence. A very high accept rate is a Diligence signal: people may not be checking what Claude gives them.
 - [Building effective human-agent teams (beta)](https://academy.claude.com/courses/building-effective-human-agent-teams) (course, 45 min)
 
