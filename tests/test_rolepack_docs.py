@@ -218,7 +218,7 @@ def pack_errors(pack):
 
 class PromptShapeTest(unittest.TestCase):
     def test_each_prompt_file_has_exactly_one_text_block(self):
-        for name in ("SWEEP.md", "INTERVIEW.md"):
+        for name in ("SWEEP.md", "INTERVIEW.md", "START.md"):
             with self.subTest(file=name):
                 self.assertEqual(len(text_blocks(read(name))), 1)
 
@@ -384,6 +384,108 @@ class InterviewPromptTest(unittest.TestCase):
         self.assertIsNone(skeleton["always_on"])
 
 
+class StartPromptTest(unittest.TestCase):
+    def setUp(self):
+        self.raw = prompt("START.md")
+        self.block = flat(self.raw)
+
+    def test_it_gives_the_start_notice_and_waits_for_a_yes(self):
+        first = self.block[:self.block.index("Size check")]
+        self.assertIn("judged by an AI", first)
+        self.assertIn("goes to the model provider", first)
+        self.assertIn("each only after my yes", first)
+        self.assertIn("Then wait for my yes. If I do not say yes, stop.", first)
+
+    def test_it_checks_the_size_before_it_drafts(self):
+        size = self.block.index("Size check, first.")
+        self.assertLess(size, self.block.index("The draft."))
+        for part in ("one-off request", "saved project instruction", "one skill", "real agent",
+                     "stop unless I say continue"):
+            self.assertIn(part, self.block[size:self.block.index("The draft.")])
+
+    def test_it_marks_guesses_and_asks_at_most_3_questions_in_order(self):
+        self.assertIn('Write "Guess" next to every part you made up', self.block)
+        self.assertIn("ask at most 3 questions in total, one at a time", self.block.replace("Then ask", "ask"))
+        questions = re.findall(r'^\d\. "(.*?)"$', self.raw, flags=re.M)
+        self.assertEqual(len(questions), 3)
+        self.assertIn("last time you did this job", questions[0])
+        self.assertIn("never do", questions[1])
+        self.assertIn("read itself", questions[2])
+        self.assertLess(self.block.index("The draft."), self.block.index("The questions."))
+        self.assertIn("skipping any the chat already answers", self.block)
+
+    def test_no_question_uses_the_banned_words(self):
+        self.assertIn("Do not use the words command, skill, hook or MCP in a question to me.", self.block)
+        for question in re.findall(r'^\d\. "(.*?)"$', self.raw, flags=re.M):
+            self.assertNotRegex(question.lower(), r"\b(command|skill|hook|mcp)\b")
+        for question in re.findall(r'"(Shall I[^"]*|Should the agent[^"]*)"', self.raw):
+            self.assertNotRegex(question.lower(), r"\b(command|skill|hook|mcp)\b")
+
+    def test_it_writes_only_after_a_yes_and_never_overwrites(self):
+        self.assertIn("write the flow page only after my yes to its question, and the pack only after my yes", self.block)
+        self.assertIn("Never overwrite a file", self.block)
+        early = self.block[:self.block.index("Size check")]
+        self.assertIn("If role-pack.json is there, tell me and stop.", early)
+        self.assertIn("If role-flow.html is there, tell me and stop.", early)
+        self.assertIn("Never write inside .claude/ or ~/.claude/.", self.block)
+        self.assertIn("Write only role-flow.html and role-pack.json", self.block)
+        self.assertIn("Open no file.", self.block)
+        self.assertIn("Do not install, connect or turn on anything.", self.block)
+        self.assertLess(self.block.index("Print the whole role-pack.json"),
+                        self.block.index("Shall I write this to role-pack.json"))
+        self.assertLess(self.block.index("Shall I write this to role-pack.json"), self.block.index("Writing:"))
+
+    def test_it_keeps_the_pack_rules_of_the_interview(self):
+        found = re.findall(r"^```json\n(.*?)^```$", self.raw, flags=re.M | re.S)
+        self.assertEqual(len(found), 1)
+        skeleton = json.loads(found[0])
+        self.assertEqual(list(skeleton), TOP_KEYS)
+        self.assertEqual(skeleton["schema_version"], 2)
+        self.assertEqual(sorted(skeleton["agent"]), sorted(V0_AGENT))
+        self.assertEqual(skeleton["agent"]["tools"], "read-and-advise")
+        self.assertEqual(sorted(skeleton["agent"]["env_requires"][0]), SOURCE_KEYS)
+        self.assertIsNone(skeleton["always_on"])
+        self.assertIn("always_on is null unless I asked for a schedule", self.block)
+        self.assertIn("side_effects false", self.block)
+        self.assertIn("meetings, ClickUp, Google Drive, Gmail, Slack, GitHub", self.block)
+        self.assertIn("Write no address, link, key, account or path.", self.block)
+        self.assertIn("Put no secret, client name, person's name or absolute path in the pack or page.", self.block)
+        self.assertIn("Never put a guess in the JSON", self.block)
+        self.assertIn("no script, and no link to anything", self.block)
+
+    def test_it_closes_with_version_0_and_the_build_hand_off(self):
+        end = self.block[self.block.index("After writing, tell me:"):]
+        self.assertIn("quick first draft, version 0", end)
+        self.assertIn("INTERVIEW.md gives a more careful draft", end)
+        self.assertIn("paste the prompt in role-packs/BUILD.md into Claude Code", end)
+        self.assertIn("must not commit them to a shared repo", end)
+
+    def test_the_block_is_short(self):
+        # The JSON skeleton is about 150 words of the total.
+        # 1050 before the build rules of SCHEMA.md were written into the block; 1200 is 150 words more.
+        self.assertLess(len(self.raw.split()), 1200)
+
+    def test_it_states_the_build_rules_inline_and_does_not_send_claude_to_a_file(self):
+        self.assertNotIn("follow SCHEMA.md", self.block)
+        self.assertNotIn("SCHEMA.md", self.block)
+        for part in (
+            '"on demand" when always_on is null',
+            '"on demand and scheduled" when a routine is set',
+            "env_requires is [] when there is no source",
+            "numbered from 1",
+            "at most 60 characters",
+            '"read" or "paste"',
+            "1 to 3 routines",
+            '"fixed-time" or "check-then-act"',
+            "15, 30 or 60",
+            'report_to "inbox"',
+            "only steps a skill does",
+            "at most 64 characters",
+            "at most 1024 characters",
+        ):
+            self.assertIn(part, self.block)
+
+
 class SchemaAndSampleTest(unittest.TestCase):
     def schema_top_keys(self):
         source = read("SCHEMA.md")
@@ -529,7 +631,8 @@ class FolderTest(unittest.TestCase):
         self.assertIn("This folder is an internal test.", readme)
         self.assertIn("It is not part of the check.", readme)
         self.assertIn("The promises of the check are unchanged.", readme)
-        self.assertIn("Both prompts are judged by an AI.", readme)
+        self.assertIn("The prompts here are judged by an AI.", readme)
+        self.assertIn("START.md", readme)
 
 
 if __name__ == "__main__":

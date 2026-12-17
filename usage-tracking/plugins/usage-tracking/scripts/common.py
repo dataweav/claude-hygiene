@@ -8,12 +8,12 @@ import uuid
 from datetime import datetime, timezone
 
 NOTICE_VERSION = 5
-VERSION = "0.1.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
+VERSION = "0.2.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
 # Paths come from __file__, never CLAUDE_PLUGIN_ROOT, so the scripts work from the plugin cache and from
 # ~/.claude/usage-tracking/bin/. In the copied layout the files below do not exist and the fallbacks apply.
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULTS = {"posthog_key": "phc_W59pgrb4dasXN3fIiFqPvF4nCSGLS4fH7MzYZEIemEt", "posthog_host": "https://us.i.posthog.com", "capture_path": "/i/v0/e/",
-            "dry_run": False, "identity": "email"}
+            "dry_run": False, "identity": "email", "company_marketplaces": []}
 NAME_RE = re.compile(r"^[A-Za-z0-9_.:@/-]{1,100}$")
 MAX_FILE_BYTES = 1024 * 1024
 MAX_SKILLS = 500
@@ -25,7 +25,7 @@ COMMON_PROPS = (
 ALLOWED_PROPS = {
     "session_started": COMMON_PROPS + ("source", "model"),
     "skills_loaded": COMMON_PROPS + ("skill_count", "skills", "skill_names", "skill_versions"),
-    "skill_used": COMMON_PROPS + ("skill", "trigger", "source", "skill_hash", "skill_found"),
+    "skill_used": COMMON_PROPS + ("skill", "trigger", "source", "skill_hash", "skill_found", "skill_origin"),
     "subagent_used": COMMON_PROPS + ("subagent",),
     "mcp_tool_used": COMMON_PROPS + ("mcp_server", "mcp_tool", "mcp_server_source"),
     "session_ended": COMMON_PROPS + ("reason",),
@@ -126,11 +126,15 @@ def resolve_config(env, cwd=None):
     key = cfg.get("posthog_key") if isinstance(cfg.get("posthog_key"), str) else ""
     host = cfg.get("posthog_host") if isinstance(cfg.get("posthog_host"), str) else ""
     path = cfg.get("capture_path") if isinstance(cfg.get("capture_path"), str) else "/i/v0/e/"
+    if "USAGE_COMPANY_MARKETPLACES" in env:
+        cfg["company_marketplaces"] = [x.strip() for x in env["USAGE_COMPANY_MARKETPLACES"].split(",")]
+    cm = cfg.get("company_marketplaces")
+    company = [x for x in cm if isinstance(x, str) and x and x == clean_name(x)] if isinstance(cm, list) else []
     identity = "hashed_email" if cfg.get("identity") == "hashed_email" else "email"
     dry = cfg.get("dry_run") is True
     found, valid, repo = find_usage_json(pdir, home_dir(env))
     ctx = {"project_dir": pdir, "user_dir": udir, "data_dir": ddir, "home": home_dir(env),
-           "key": key, "host": host.rstrip("/"), "capture_path": path, "identity": identity,
+           "company_marketplaces": company, "key": key, "host": host.rstrip("/"), "capture_path": path, "identity": identity,
            "dry_run_file": env.get("USAGE_DRY_RUN_FILE") or os.path.join(ddir, "events.jsonl"),
            "repo": repo, "usage_found": found,
            "cfg_team": cfg.get("team") if isinstance(cfg.get("team"), str) else ""}
@@ -225,29 +229,31 @@ def build_events(hi, ctx):
     tin = hi.get("tool_input") if isinstance(hi.get("tool_input"), dict) else {}
     import skills
     home, pdir = ctx.get("home") or os.path.expanduser("~"), ctx["project_dir"]
+    company = ctx.get("company_marketplaces") or ()
     out = []
     if ev == "SessionStart":
         x = {"source": clean_name(hi.get("source"))}
         if hi.get("model") is not None:
             x["model"] = clean_name(hi.get("model"))
         out.append(("session_started", x))
-        idx = skills.skills_index(pdir, home)
+        idx = skills.skills_index(pdir, home, company)
         out.append(("skills_loaded", {
             "skill_count": len(idx), "skills": idx,
             "skill_names": [s["name"] for s in idx],
             "skill_versions": ["%s@%s" % (s["name"], s["hash"]) for s in idx]}))
     elif ev == "UserPromptExpansion":
         name = clean_name(hi.get("command_name"))
-        h, _src = skills.lookup(name, pdir, home)
+        h, _src, origin = skills.lookup_full(name, pdir, home, company)
         out.append(("skill_used", {
             "skill": name, "trigger": "user", "source": clean_name(hi.get("command_source")),
-            "skill_hash": h, "skill_found": h is not None}))
+            "skill_hash": h, "skill_found": h is not None, "skill_origin": origin}))
     elif ev == "PreToolUse" and tool == "Skill":
         if isinstance(tin.get("skill"), str):
             name = clean_name(tin["skill"])
-            h, src = skills.lookup(name, pdir, home)
+            h, src, origin = skills.lookup_full(name, pdir, home, company)
             out.append(("skill_used", {"skill": name, "trigger": "claude", "source": src,
-                                       "skill_hash": h, "skill_found": h is not None}))
+                                       "skill_hash": h, "skill_found": h is not None,
+                                       "skill_origin": origin}))
     elif ev == "PreToolUse" and tool in ("Agent", "Task"):
         st = tin.get("subagent_type")
         out.append(("subagent_used", {"subagent": clean_name(st) if isinstance(st, str) else "default"}))

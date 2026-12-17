@@ -30,6 +30,7 @@ Or let Claude do it: paste the prompt in [`INSTALL_PROMPT.md`](../../INSTALL_PRO
 | `--email <addr>` | Skip the question. Without it: the email already saved in `config.json`, else the question on a terminal (3 tries), else the install stops and asks you to pass `--email`. Run it again with a new `--email` to change it. |
 | `--identity hashed_email\|email` | Send a salted hash instead of the email (default `email`). |
 | `--key phc_...`, `--host us\|eu\|<https url>` | Send to another PostHog project. The shipped defaults work with no flags. |
+| `--company-marketplace <name>` | Count skills from this marketplace (or plugin) as `company` skills. Repeat it for more names. Saved in `config.json` as `company_marketplaces`. `USAGE_COMPANY_MARKETPLACES` (comma separated) overrides it. Default: none. |
 | `--dry-run` | Write events to a local file and send nothing. |
 | `--uninstall` | Remove it (see Uninstall). |
 
@@ -75,13 +76,18 @@ One small event per use. Every event also carries: `team`, `project`, `session_i
 | Event | When | Extra properties |
 | :- | :- | :- |
 | `session_started` | session starts (not after compaction) | `source`, `model` |
-| `skills_loaded` | same moment | `skill_count`, `skills` (name, 12-char content hash, source), `skill_names`, `skill_versions` |
-| `skill_used` | you type `/skill`, or Claude calls the Skill tool | `skill`, `trigger` (`user` or `claude`), `source`, `skill_hash`, `skill_found` |
+| `skills_loaded` | same moment | `skill_count`, `skills` (name, 12-char content hash, source, skill_origin), `skill_names`, `skill_versions` |
+| `skill_used` | you type `/skill`, or Claude calls the Skill tool | `skill`, `trigger` (`user` or `claude`), `source`, `skill_hash`, `skill_found`, `skill_origin` |
 | `subagent_used` | Claude starts a subagent | `subagent` |
 | `mcp_tool_used` | Claude calls an MCP tool | `mcp_server`, `mcp_tool`, `mcp_server_source` |
 | `session_ended` | session ends | `reason` |
 
 Skills are only read (name and a content hash); the plugin never writes to any skill folder.
+
+`skill_origin` is a label, not new personal data. It says whose skill it is: `personal` (your own `~/.claude/skills`),
+`company` (shared in the repo, or from a plugin whose marketplace or name is in your company list), `third_party`
+(any other plugin) or `unknown` (the skill was not found). The `source` property is unchanged. To read the
+data as a weekly report, see [`REPORT.md`](../../REPORT.md).
 
 ## What is never sent
 

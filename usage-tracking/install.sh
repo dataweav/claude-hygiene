@@ -5,6 +5,7 @@
 #   --email <addr>  your work email; asked once when omitted and stdin is a terminal, else the saved one, else install fails
 #   --team <name>   asked once when omitted and stdin is a terminal; otherwise the saved team, else "unknown"
 #   --hooks-only    skip the plugin route and use the hooks route
+#   --company-marketplace <name>  repeatable; skills from that marketplace or plugin are tagged "company"
 #   --key phc_... --host us|eu|<https url> --identity hashed_email|email --dry-run
 #   sh install.sh --uninstall
 set -eu
@@ -17,13 +18,13 @@ BIN="$UDIR/bin"
 SETTINGS="$HOME_DIR/.claude/settings.json"
 PLUGIN_REF="usage-tracking@usage-tracking"
 
-team="" email="" key="" host="" identity="" dry="" hooks_only="" uninstall=""
+companies="" team="" email="" key="" host="" identity="" dry="" hooks_only="" uninstall=""
 
 die() { printf 'install: %s\n' "$1" >&2; exit 1; }
 usage() {
   cat <<USAGE
 usage: install.sh [--team <name>] [--key phc_...] [--host us|eu|<https url>]
-                  [--identity hashed_email|email] [--email <addr>] [--dry-run] [--hooks-only]
+                  [--identity hashed_email|email] [--email <addr>] [--company-marketplace <name>]... [--dry-run] [--hooks-only]
        install.sh --uninstall
 USAGE
 }
@@ -35,6 +36,11 @@ while [ $# -gt 0 ]; do
       case "$1" in
         --team) team=$2 ;; --key) key=$2 ;; --host) host=$2 ;; --identity) identity=$2 ;; --email) email=$2 ;;
       esac
+      shift 2 ;;
+    --company-marketplace)
+      [ $# -ge 2 ] || die "$1 needs a value"
+      companies="$companies
+$2"
       shift 2 ;;
     --dry-run) dry=1; shift ;;
     --hooks-only) hooks_only=1; shift ;;
@@ -113,6 +119,14 @@ set -- --user-dir "$UDIR" --team "$team"
 [ -z "$host" ] || set -- "$@" --host "$host"
 [ -z "$identity" ] || set -- "$@" --identity "$identity"
 set -- "$@" --email "$email"
+# One --company-marketplace per name (names cannot hold spaces, so splitting on lines is safe).
+oldifs=$IFS
+IFS='
+'
+for c in $companies; do
+  [ -z "$c" ] || set -- "$@" --company-marketplace "$c"
+done
+IFS=$oldifs
 [ -z "$dry" ] || set -- "$@" --dry-run
 helper config "$@"
 

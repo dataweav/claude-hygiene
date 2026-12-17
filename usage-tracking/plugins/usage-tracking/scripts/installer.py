@@ -91,6 +91,14 @@ def cmd_config(a):
         if not e:
             raise Refuse("--email must be an email address")
         cfg["email"] = e
+    if a.company_marketplace:
+        names = []
+        for n in a.company_marketplace:
+            if not n or common.clean_name(n) != n:
+                raise Refuse("--company-marketplace may only contain letters, digits and _ . : @ / -")
+            if n not in names:
+                names.append(n)
+        cfg["company_marketplaces"] = names
     if a.dry_run:
         cfg["dry_run"] = True
     # Only overrides are stored. Key, host and identity come from the shipped defaults otherwise.
@@ -225,6 +233,7 @@ def main(argv):
     c.add_argument("--host", default="")
     c.add_argument("--email", default="")
     c.add_argument("--identity", choices=["hashed_email", "email"])
+    c.add_argument("--company-marketplace", action="append", default=[])
     c.add_argument("--dry-run", action="store_true")
     for name in ("whoami", "hasteam"):
         sub.add_parser(name).add_argument("--user-dir", required=True)

@@ -73,7 +73,8 @@ class PdfTests(unittest.TestCase):
         pages = int(re.search(rb"/Type /Pages[^>]*?/Count (\d+)", data).group(1))
         self.assertGreater(pages, 3)
         shown = pdf_text(data)
-        self.assertEqual(len(re.findall(r"finding number \d+ in", shown)), 300)
+        # Twice: once under "Start here" and once in the full list.
+        self.assertEqual(len(re.findall(r"finding number \d+ in", shown)), 600)
         self.assertIn("Page %d of %d" % (pages, pages), shown)
         self.assertTrue(pdf_objects_are_where_the_index_says(data))
 
@@ -101,7 +102,9 @@ class PdfTests(unittest.TestCase):
         data = hc.render_pdf(["/x"], [long], "2026-12-08")
         longest = max(len(part) for part in re.findall(rb"\((.*?)(?<!\\)\) Tj", data))
         self.assertLess(longest, 130)
-        self.assertEqual(pdf_text(data).replace(" ", "").count("x" * 300), 1)
+        # Under "Start here" and in the full list. A page break may cut one of the two, so count the letters.
+        runs = re.findall(r"x{20,}", pdf_text(data).replace(" ", ""))
+        self.assertEqual(sum(len(run) for run in runs), 600)
 
     def test_a_clean_result_says_there_is_nothing_to_improve(self):
         data = hc.render_pdf(["/x"], [result(1, "passed"), result(2, "not_counted")], "2026-12-08")
@@ -175,7 +178,7 @@ class RunTests(SetupCase):
             elif isinstance(node, ast.ImportFrom):
                 imported.add((node.module or "").split(".")[0])
         # Every module here is in the standard library and opens no connection.
-        self.assertLessEqual(imported, {"__future__", "argparse", "datetime", "json", "os", "re", "sys", "pathlib"})
+        self.assertLessEqual(imported, {"__future__", "argparse", "datetime", "hashlib", "json", "os", "re", "sys", "pathlib", "textwrap"})
 
     def test_the_current_folder_is_checked_when_none_is_named(self):
         self.write(self.project / "CLAUDE.md")

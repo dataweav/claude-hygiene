@@ -6,17 +6,24 @@ folders it is given. It changes no setup file and sends nothing.
 
     python3 hygiene_check.py            # checks the current folder
     python3 hygiene_check.py ~/work/a ~/work/b
+    python3 hygiene_check.py --weekly   # also saves a small snapshot and shows your progress
+    python3 hygiene_check.py --nudge    # a short message to paste into team chat
+    python3 hygiene_check.py --team DIR # a team view of a folder of snapshots
 
-It prints the result and saves the same result as a PDF report.
+It prints the result and saves the same result as a PDF report. That PDF is the only file it
+writes by default. With --weekly it writes one more file: a small snapshot (numbers and check
+names, no file text) in ~/.claude-hygiene/weeks/, outside your Claude setup. Nothing is sent.
 """
 from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
 import sys
+import textwrap
 from pathlib import Path
 
 CLAUDE_NAMES = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
@@ -1158,6 +1165,101 @@ CHECKS = (
 )
 
 
+# ---------------------------------------------------------------------------
+# An area and a paste-in fix prompt for each check, in the order of CHECKS.
+# Kept apart from CHECKS because --data reads the 4-tuples there.
+# ---------------------------------------------------------------------------
+
+AREAS = ("Instructions", "Safety settings", "Memory", "Skills")
+
+_PLAN = " Show me the planned change and wait for my yes before you write anything. Change nothing else."
+_SECRET = " Never print a value from a settings file."
+
+CHECK_INFO = (
+    (
+        "Instructions",
+        "Each project folder listed below has no CLAUDE.md that Claude Code loads. For each one, read the project "
+        "and write a CLAUDE.md in that folder, under 60 lines. Say what the project is, "
+        "how to run and test it, and the few rules that matter." + _PLAN,
+    ),
+    (
+        "Instructions",
+        "Each instructions file listed below is in a place, or under a name, that Claude Code does not load. "
+        "Make Claude Code read it: rename it, move it, or point to it from the CLAUDE.md that loads. "
+        "Do that for each file listed below, and no other file." + _PLAN,
+    ),
+    (
+        "Instructions",
+        "Each instructions file listed below is 200 lines or longer. Cut it to under 150 lines. Keep the rules "
+        "that matter in every session. Move steps for one kind of task into a skill, and rules for one part "
+        "of the code into a file under .claude/rules/." + _PLAN,
+    ),
+    (
+        "Safety settings",
+        "Each settings file listed below is not valid JSON, so Claude Code skips it. In each file, find the mistake, "
+        "such as a trailing comma or a comment, and fix only that. Keep every setting as it is." + _SECRET + _PLAN,
+    ),
+    (
+        "Safety settings",
+        'In my user settings file, ~/.claude/settings.json, add "Read(./.env)" and "Read(./.env.*)" to '
+        "permissions.deny, so Claude cannot read secrets files. Keep every rule already there." + _SECRET + _PLAN,
+    ),
+    (
+        "Safety settings",
+        "Permission bypass is the default mode in the settings file listed below. Remove permissions.defaultMode "
+        "from it, or set it to another mode. Do not turn it on anywhere else." + _SECRET + _PLAN,
+    ),
+    (
+        "Safety settings",
+        "Each settings file listed below has an allow rule that approves every shell command (Bash or PowerShell "
+        "alone). In each file, replace it with rules for the commands I run often, such as Bash(npm test). "
+        "Ask me which commands to allow." + _SECRET + _PLAN,
+    ),
+    (
+        "Safety settings",
+        "Turn the sandbox on for shell commands in each project listed below. Set sandbox.enabled to true in my "
+        "user settings file, and remove any project setting that turns it off. Change no other "
+        "setting." + _SECRET + _PLAN,
+    ),
+    (
+        "Instructions",
+        "Each project listed below names no command that checks the work. For each one, find the real test, lint "
+        "or build command in the project and write it in that project's CLAUDE.md, on a line of its own, as the "
+        "command itself, such as npm test, pytest, make test or cargo test. Do not run it." + _PLAN,
+    ),
+    (
+        "Instructions",
+        "Each line listed below names or imports a file that does not exist. For each one, "
+        "fix the path if the file moved, or remove the line if the file is gone. Do not create the missing "
+        "file." + _PLAN,
+    ),
+    (
+        "Instructions",
+        "Each @ import listed below pulls a large file into every session. Take the @ off and name the path in "
+        "plain text, so Claude opens the file only when it needs it. Change only the imports listed." + _PLAN,
+    ),
+    (
+        "Memory",
+        "Each MEMORY.md listed below is longer than what loads (200 lines or 25KB). Cut each to a short index. "
+        "Move the detail into other files in the same folder, and keep every fact." + _PLAN,
+    ),
+    (
+        "Skills",
+        "Each skill listed below has no description. Read its SKILL.md. In the block between the --- lines at the "
+        "top, add a description: field that says what the skill does and when to use it. "
+        "Change nothing else in the skill." + _PLAN,
+    ),
+)
+
+
+def check_area(number):
+    return CHECK_INFO[number - 1][0]
+
+
+def fix_prompt(number):
+    return CHECK_INFO[number - 1][1]
+
+
 def run_checks(setup):
     results = []
     for number, (title, short, source, check) in enumerate(CHECKS, 1):
@@ -1659,6 +1761,43 @@ def _with_outcome(results, outcome):
     return [r for r in results if r["outcome"] == outcome]
 
 
+AREA_HEADING = "Score by area"
+START_HEADING = "Start here: one fix"
+PASTE_LABEL = "Paste this into Claude Code to fix it:"
+FOUND_LABEL = "The check found:"
+RERUN_LINE = "Run the check again after a fix. It sees the change itself; there is nothing to tick off."
+PROGRESS_HEADING = "Progress"
+PROMPT_WIDTH = 84
+
+
+def area_scores(results):
+    """Passed and counted for each area, in the fixed order of AREAS."""
+    rows = []
+    for area in AREAS:
+        mine = [r for r in results if check_area(r["number"]) == area]
+        passed = sum(1 for r in mine if r["outcome"] == "passed")
+        failed = sum(1 for r in mine if r["outcome"] == "failed")
+        rows.append((area, passed, passed + failed))
+    return rows
+
+
+def _area_text(passed, counted):
+    return "%d of %d" % (passed, counted) if counted else "not counted"
+
+
+def _area_rows(results):
+    return ["%s: %s" % (area, _area_text(passed, counted)) for area, passed, counted in area_scores(results)]
+
+
+def _prompt_lines(prompt):
+    return textwrap.wrap(prompt, PROMPT_WIDTH)
+
+
+def _fix_rows(r):
+    """The paste-in block of one failed check: the label, the prompt, then its own found lines, all one block."""
+    return [PASTE_LABEL] + _prompt_lines(fix_prompt(r["number"])) + [FOUND_LABEL] + ["- " + item for item in r["found"]]
+
+
 # ---------------------------------------------------------------------------
 # The map by level and the next level. A count only: none of it is scored.
 # ---------------------------------------------------------------------------
@@ -1746,6 +1885,30 @@ def _level_line(structure):
     return "You are not on a level yet: no instructions, skills or agents were found."
 
 
+def level_number(structure):
+    """0 when nothing was found, else 1 (instructions), 2 (skills) or 3 (agents)."""
+    if structure["agents"]:
+        return 3
+    if structure["skills"]:
+        return 2
+    return 1 if structure["instructions"] else 0
+
+
+LEARN_READ_ON = "read 2026-12-17"
+LEARN_LABEL = "Learn (free, Anthropic Academy): "
+# One item for each level, from the Academy pages. The rule is to show one and not more.
+LEARN_ITEMS = {
+    1: ("Claude Code 101", "https://academy.claude.com/courses/claude-code-101"),
+    2: ("Introduction to agent skills", "https://academy.claude.com/courses/introduction-to-agent-skills"),
+    3: ("Introduction to subagents", "https://academy.claude.com/courses/introduction-to-subagents"),
+}
+
+
+def _learn_line(structure):
+    title, url = LEARN_ITEMS[max(1, level_number(structure))]
+    return "%s%s, %s, %s" % (LEARN_LABEL, title, url, LEARN_READ_ON)
+
+
 def _settings_line(structure):
     plugins = structure["plugins"]
     line = "Also: hooks are set for %d event(s). %s." % (
@@ -1774,6 +1937,7 @@ def _map_rows(structure):
         ("level", _settings_line(structure)),
         ("level", MAP_NOT_READ),
         ("note", _level_line(structure)),
+        ("note", _learn_line(structure)),
         ("heading", NEXT_HEADING),
         ("note", NEXT_NOTE),
     ]
@@ -1803,7 +1967,7 @@ def _map_pdf_blocks(structure, bullet):
     return [(styles[kind], text, bullet if kind == "step" else None) for kind, text in _map_rows(structure)]
 
 
-def render_text(folders, results, structure=None):
+def render_text(folders, results, structure=None, progress=None):
     failed, skipped, passed = (_with_outcome(results, name) for name in ("failed", "not_counted", "passed"))
     total = score(results)
 
@@ -1816,15 +1980,21 @@ def render_text(folders, results, structure=None):
     lines += [READ_ONLY_NOTE, ""]
 
     lines.append(_score_line(results))
+    lines += ["", AREA_HEADING] + ["  " + row for row in _area_rows(results)]
+    if progress:
+        lines += ["", PROGRESS_HEADING] + ["  " + row for row in progress]
 
     if failed:
+        first = failed[0]
+        lines += ["", START_HEADING, "%s (check %d)" % (first["title"], first["number"])]
+        lines += ["  " + row if row else row for row in _fix_rows(first)]
         lines += ["", IMPROVE_HEADING]
         for r in failed:
-            lines += ["", "Check %d. %s" % (r["number"], r["title"]), "  Found:"]
-            lines += ["    - %s" % item for item in r["found"]]
-            lines.append("  Change:")
+            lines += ["", "Check %d. %s" % (r["number"], r["title"]), "  Change:"]
             lines += ["    - %s" % item for item in r["change"]]
             lines.append("  Source: %s" % r["source"])
+            lines += ["  " + row if row else row for row in _fix_rows(r)]
+        lines += ["", RERUN_LINE]
     elif total["counted"]:
         lines += ["", NOTHING_TO_IMPROVE]
 
@@ -1937,7 +2107,14 @@ def _advice_pdf_blocks(advice):
     return blocks
 
 
-def _pdf_blocks(folders, results, today, structure=None, advice=None):
+def _fix_pdf_blocks(r, bullet):
+    blocks = [("label", PASTE_LABEL, None)]
+    blocks += [("item", line, None) for line in _prompt_lines(fix_prompt(r["number"]))]
+    blocks.append(("item", FOUND_LABEL, None))
+    return blocks + [("item", item, bullet) for item in r["found"]]
+
+
+def _pdf_blocks(folders, results, today, structure=None, advice=None, progress=None):
     """The report as (style, text, mark) rows. A mark is drawn in the margin beside the first line."""
     failed, skipped = _with_outcome(results, "failed"), _with_outcome(results, "not_counted")
     bullet = ("\u2022", BLACK, False)
@@ -1948,7 +2125,17 @@ def _pdf_blocks(folders, results, today, structure=None, advice=None):
     else:
         blocks.append(("meta", "Folders checked:", None))
         blocks += [("meta", "    %s" % folder, None) for folder in folders]
-    blocks += [("meta", READ_ONLY_NOTE, None), ("score", _score_line(results), None), ("heading", "The checks", None)]
+    blocks += [("meta", READ_ONLY_NOTE, None), ("score", _score_line(results), None)]
+    blocks.append(("heading", AREA_HEADING, None))
+    blocks += [("line", row, None) for row in _area_rows(results)]
+    if progress:
+        blocks.append(("heading", PROGRESS_HEADING, None))
+        blocks += [("line", row, None) for row in progress]
+    if failed:
+        blocks.append(("heading", START_HEADING, None))
+        blocks.append(("check", "%s (check %d)" % (failed[0]["title"], failed[0]["number"]), None))
+        blocks += _fix_pdf_blocks(failed[0], bullet)
+    blocks.append(("heading", "The checks", None))
     for r in results:
         word, colour = _STATUS[r["outcome"]]
         blocks.append(("status", "%d. %s" % (r["number"], r["title"]), (word, colour, True)))
@@ -1957,11 +2144,11 @@ def _pdf_blocks(folders, results, today, structure=None, advice=None):
         blocks.append(("heading", IMPROVE_HEADING, None))
         for r in failed:
             blocks.append(("check", "Check %d. %s" % (r["number"], r["title"]), None))
-            blocks.append(("label", "Found", None))
-            blocks += [("item", item, bullet) for item in r["found"]]
             blocks.append(("label", "Change", None))
             blocks += [("item", item, bullet) for item in r["change"]]
             blocks.append(("source", "Source: %s" % r["source"], None))
+            blocks += _fix_pdf_blocks(r, bullet)
+        blocks.append(("line", RERUN_LINE, None))
     elif score(results)["counted"]:
         blocks.append(("line", NOTHING_TO_IMPROVE, None))
 
@@ -2011,9 +2198,9 @@ def _pdf_pages(blocks):
     return [b"".join(page) for page in pages]
 
 
-def render_pdf(folders, results, today, structure=None, advice=None):
+def render_pdf(folders, results, today, structure=None, advice=None, progress=None):
     """The result as the bytes of a PDF file. The same input gives the same bytes."""
-    streams = _pdf_pages(_pdf_blocks(folders, results, today, structure, advice))
+    streams = _pdf_pages(_pdf_blocks(folders, results, today, structure, advice, progress))
     first_page = 5
     info = first_page + 2 * len(streams)
     kids = " ".join("%d 0 R" % (first_page + 2 * index) for index in range(len(streams)))
@@ -2046,6 +2233,294 @@ def render_pdf(folders, results, today, structure=None, advice=None):
     return bytes(out)
 
 
+# ---------------------------------------------------------------------------
+# Weekly snapshots, progress, the nudge and the team view
+# ---------------------------------------------------------------------------
+# A snapshot holds numbers and fixed words only. It holds no "found" text, because that can quote file
+# lines, and snapshots get shared.
+
+SNAPSHOT_SCHEMA = 1
+WEEKS_DIR = Path(".claude-hygiene") / "weeks"  # under home, and not under ~/.claude
+NAME_OK = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SNAPSHOT_MAX_BYTES = 100000
+HISTORY_WEEKS = 4
+OUTCOMES = ("passed", "failed", "not_counted")
+NUDGE_TOP = 3
+CLOSING_LINE = "To get the paste-in prompt for a fix, run the check in your project folder."
+
+
+_SETUP_ID = re.compile(r"^[0-9a-f]{8}$")
+TEAM_DAYS = 14
+
+
+def setup_id(folders):
+    """Eight hex characters that tell one set of folders from another, without keeping a path."""
+    joined = "\n".join(sorted(str(folder) for folder in folders))
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:8]
+
+
+def _plural(count, one, many):
+    return "%d %s" % (count, one if count == 1 else many)
+
+
+def _checks_passed(passed, counted):
+    return "%d of %d %s passed" % (passed, counted, "check" if counted == 1 else "checks")
+
+
+def make_snapshot(folders, results, structure, today, name):
+    areas = {area: {"passed": passed, "counted": counted} for area, passed, counted in area_scores(results)}
+    return {
+        "schema": SNAPSHOT_SCHEMA,
+        "date": today,
+        "name": name or "",
+        "setup_id": setup_id(folders),
+        "score": score(results),
+        "areas": areas,
+        "level": level_number(structure) if structure else 0,
+        "checks": [
+            {"number": r["number"], "short": r["short"], "area": check_area(r["number"]), "outcome": r["outcome"]}
+            for r in results
+        ],
+    }
+
+
+def snapshot_path(directory, setup, today, name):
+    return Path(directory) / ("%s-%s-%s.json" % (name, setup, today) if name else "%s-%s.json" % (setup, today))
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def valid_snapshot(data):
+    """True for a schema 1 snapshot of the shape make_snapshot writes."""
+    try:
+        if not isinstance(data, dict) or data.get("schema") != SNAPSHOT_SCHEMA:
+            return False
+        if not (isinstance(data["date"], str) and _DATE.match(data["date"]) and isinstance(data["name"], str)):
+            return False
+        if not (isinstance(data["setup_id"], str) and _SETUP_ID.match(data["setup_id"])):
+            return False
+        total = data["score"]
+        if not (_is_int(total["passed"]) and _is_int(total["counted"])):
+            return False
+        for area in AREAS:
+            if not (_is_int(data["areas"][area]["passed"]) and _is_int(data["areas"][area]["counted"])):
+                return False
+        if not _is_int(data["level"]) or not isinstance(data["checks"], list):
+            return False
+        for entry in data["checks"]:
+            if not (_is_int(entry["number"]) and 1 <= entry["number"] <= len(CHECKS) and entry["outcome"] in OUTCOMES):
+                return False
+    except (KeyError, TypeError):
+        return False
+    return True
+
+
+def read_snapshot(path):
+    """The snapshot in a file, or None when it is not a valid one. A link is never followed."""
+    try:
+        if os.path.islink(path) or os.stat(path).st_size > SNAPSHOT_MAX_BYTES:
+            return None
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if valid_snapshot(data) else None
+
+
+def _outcomes(snapshot):
+    return {entry["number"]: entry["outcome"] for entry in snapshot["checks"]}
+
+
+def _short(number):
+    return CHECKS[number - 1][1]
+
+
+def compare_snapshots(previous, current):
+    """Check numbers fixed, still failing and newly failing between two snapshots."""
+    before, now = _outcomes(previous), _outcomes(current)
+    fixed = [n for n in sorted(now) if before.get(n) == "failed" and now[n] == "passed"]
+    still = [n for n in sorted(now) if before.get(n) == "failed" and now[n] == "failed"]
+    new = [n for n in sorted(now) if now[n] == "failed" and before.get(n) != "failed"]
+    return fixed, still, new
+
+
+def _names(numbers):
+    return ", ".join("%d (%s)" % (n, _short(n)) for n in numbers)
+
+
+def earlier_snapshots(directory, snapshot):
+    """Valid snapshots in the folder for the same setup and name, dated before this one, oldest first."""
+    found = []
+    try:
+        paths = sorted(Path(directory).glob("*.json"))
+    except OSError:
+        return []
+    for path in paths:
+        other = read_snapshot(path)
+        if other and other["name"] == snapshot["name"] and other["setup_id"] == snapshot["setup_id"]:
+            if other["date"] < snapshot["date"]:
+                found.append(other)
+    return sorted(found, key=lambda s: s["date"])
+
+
+def _week_score(snapshot):
+    total = snapshot["score"]
+    return "%d of %d" % (total["passed"], total["counted"]) if total["counted"] else "not counted"
+
+
+def progress_rows(earlier, snapshot):
+    """The Progress section as lines. earlier: snapshots dated before this one, oldest first."""
+    if not earlier:
+        return ["This is your first snapshot (%s). The next weekly run will show what changed." % snapshot["date"]]
+    last = earlier[-1]
+    fixed, still, new = compare_snapshots(last, snapshot)
+    rows = ["Fixed since %s: %s" % (last["date"], _names(fixed) if fixed else "nothing yet")]
+    if still:
+        rows.append("Still to improve: " + _names(still))
+    if new:
+        rows.append("New since %s: %s" % (last["date"], _names(new)))
+    # One snapshot for each ISO week, the latest in that week, so daily runs are not weeks.
+    by_week = {}
+    for entry in earlier + [snapshot]:
+        year, week, _day = datetime.date.fromisoformat(entry["date"]).isocalendar()
+        if (year, week) not in by_week or by_week[(year, week)]["date"] <= entry["date"]:
+            by_week[(year, week)] = entry
+    history = [by_week[key] for key in sorted(by_week)][-HISTORY_WEEKS:]
+    for number, entry in enumerate(history, 1):
+        rows.append("Week %d (%s): %s" % (number, entry["date"], _week_score(entry)))
+    return rows
+
+
+def nudge_lines(results, fixed_since=None):
+    """A short message to paste into team chat: the score and at most three fixes."""
+    failed = _with_outcome(results, "failed")
+    total = score(results)
+    if total["counted"]:
+        lines = ["Claude Code setup check: %s." % _checks_passed(total["passed"], total["counted"])]
+    else:
+        lines = ["Claude Code setup check: " + NO_SCORE]
+    if failed:
+        lines.append("Top fixes:")
+        lines += ["- %s (%s)" % (r["title"], check_area(r["number"])) for r in failed[:NUDGE_TOP]]
+    elif total["counted"]:
+        lines.append(NOTHING_TO_IMPROVE)
+    if fixed_since is not None:
+        date, numbers = fixed_since
+        shown = ", ".join(_short(n) for n in numbers[:NUDGE_TOP])
+        if len(numbers) > NUDGE_TOP:
+            shown += ", and %d more" % (len(numbers) - NUDGE_TOP)
+        lines.append("Fixed since %s: %s" % (date, shown if numbers else "nothing yet"))
+    lines.append(CLOSING_LINE)
+    return lines
+
+
+def collect_team(directory):
+    """(valid snapshots with their paths, count of .json files skipped) under a folder, recursively."""
+    snapshots, skipped = [], 0
+    for current, dirs, names in os.walk(directory):
+        dirs.sort()
+        for file_name in sorted(names):
+            if not file_name.endswith(".json"):
+                continue
+            path = Path(current) / file_name
+            data = read_snapshot(path)
+            if data is None:
+                skipped += 1
+            else:
+                snapshots.append((path, data))
+    return snapshots, skipped
+
+
+def team_people(snapshots):
+    """Rows of the team view: (person, label, snapshots oldest first), one for each person and setup.
+
+    A person with more than one setup gets name, name (2), and so on, in the order of the setup ids.
+    """
+    groups = {}
+    for path, data in snapshots:
+        person = data["name"] or path.parent.name or "unknown"
+        groups.setdefault((person, data["setup_id"]), []).append(data)
+    rows, seen = [], {}
+    for (person, _setup), items in sorted(groups.items()):
+        seen[person] = seen.get(person, 0) + 1
+        label = person if seen[person] == 1 else "%s (%d)" % (person, seen[person])
+        rows.append((person, label, sorted(items, key=lambda s: s["date"])))
+    return rows
+
+
+def render_team(directory, snapshots, skipped, today=None):
+    today = today or datetime.date.today().isoformat()
+    lines = ["Team view: %s" % directory, ""]
+    if not snapshots:
+        lines.append("No snapshots found here yet.")
+        lines.append("Each person runs the check with --weekly. Then put their snapshot files in this folder.")
+        if skipped:
+            lines.append("%d .json file(s) were not snapshots and were skipped." % skipped)
+        return lines
+    cutoff = (datetime.date.fromisoformat(today) - datetime.timedelta(days=TEAM_DAYS)).isoformat()
+    everyone = team_people(snapshots)
+    rows_in = [row for row in everyone if row[2][-1]["date"] >= cutoff]
+    old = [row for row in everyone if row[2][-1]["date"] < cutoff]
+    people = sorted({person for person, _label, _items in rows_in})
+    if rows_in:
+        rows = [("Person", "Date", "Score") + AREAS]
+        for _person, label, items in rows_in:
+            latest = items[-1]
+            total = latest["score"]
+            cells = [label[:40], latest["date"], "%d/%d" % (total["passed"], total["counted"])]
+            for area in AREAS:
+                info = latest["areas"][area]
+                cells.append("%d/%d" % (info["passed"], info["counted"]) if info["counted"] else "-")
+            rows.append(tuple(cells))
+        widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+        lines += ["  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip() for row in rows]
+        lines.append("(n/m is passed of counted; - is not counted)")
+    else:
+        lines.append("No snapshot is from the last %d days." % TEAM_DAYS)
+    if old:
+        lines.append(
+            "Not counted, older than %d days: %s" % (TEAM_DAYS, ", ".join("%s (%s)" % (label[:40], items[-1]["date"]) for _p, label, items in old))
+        )
+
+    if rows_in:
+        failing = {}
+        for person, _label, items in rows_in:
+            for number, outcome in _outcomes(items[-1]).items():
+                if outcome == "failed":
+                    failing.setdefault(number, set()).add(person)
+        top = sorted(failing.items(), key=lambda pair: (-len(pair[1]), pair[0]))[:NUDGE_TOP]
+        lines += ["", "Most common fixes"]
+        if top:
+            lines += [
+                "  %d of %s: %s (%s)" % (len(who), _plural(len(people), "person", "people"), CHECKS[n - 1][0], check_area(n))
+                for n, who in top
+            ]
+        else:
+            lines.append("  No check is failing for anyone.")
+
+        lines += ["", "Improved since the previous snapshot"]
+        improved = []
+        for _person, label, items in rows_in:
+            if len(items) > 1:
+                fixed = compare_snapshots(items[-2], items[-1])[0]
+                if fixed:
+                    improved.append("  %s: fixed %s" % (label[:40], ", ".join(_short(n) for n in fixed)))
+        lines += improved or ["  No one has fixed something since their previous snapshot yet."]
+
+        lines += ["", "Message for team chat:", "  Team setup check: %s." % _plural(len(people), "person", "people")]
+        if top:
+            lines.append("  Most common fixes:")
+            lines += ["  - %s (%s)" % (CHECKS[n - 1][0], check_area(n)) for n, _who in top]
+        else:
+            lines.append("  Every check that was counted passed.")
+        lines.append("  " + CLOSING_LINE)
+    if skipped:
+        lines += ["", "%d .json file(s) were not snapshots and were skipped." % skipped]
+    return lines
+
+
 REPORT_NAME = "claude-setup-report.pdf"
 
 
@@ -2057,7 +2532,8 @@ def main(argv=None, home=None, out=None, err=None, today=None):
         prog="hygiene_check.py",
         description="Check a Claude Code setup and print a score with what to improve. "
         "It reads setup files only, changes none of them and sends nothing. "
-        "It saves the same result as a PDF report.",
+        "It saves the same result as a PDF report, and that is the only file it writes. "
+        "The one exception is --weekly, which also saves one small snapshot file outside your Claude setup.",
     )
     parser.add_argument("folders", nargs="*", help="project folders to check (default: the current folder)")
     parser.add_argument("--pdf", metavar="FILE", help="where to save the PDF report (default: %s in your home folder)" % REPORT_NAME)
@@ -2073,6 +2549,22 @@ def main(argv=None, home=None, out=None, err=None, today=None):
     parser.add_argument(
         "--evidence", action="store_true", help="print the evidence behind each check as markdown (the file EVIDENCE.md) and stop"
     )
+    parser.add_argument(
+        "--weekly",
+        action="store_true",
+        help="also save a small snapshot (no file text) and show your progress since the last one; "
+        "the folder is ~/.claude-hygiene/weeks/ unless you set --weekly-dir",
+    )
+    parser.add_argument("--weekly-dir", metavar="DIR", help="where --weekly saves the snapshot")
+    parser.add_argument(
+        "--name", metavar="NAME", help="your name on the snapshot; letters, digits, dash, underscore and dot only"
+    )
+    parser.add_argument(
+        "--nudge", action="store_true", help="print a short message for team chat (score and top 3 fixes) and stop; saves no PDF"
+    )
+    parser.add_argument(
+        "--team", metavar="DIR", help="read the snapshots under DIR and print a team view; reads only and needs no project folder"
+    )
     args = parser.parse_args(argv)
 
     if args.evidence:
@@ -2080,6 +2572,19 @@ def main(argv=None, home=None, out=None, err=None, today=None):
         return 0
     if args.data:
         out.write(render_data())
+        return 0
+
+    if args.name is not None and not NAME_OK.match(args.name):
+        print("The name may use letters, digits, dash, underscore and dot only (up to 64): %s" % _visible(args.name), file=err)
+        return 2
+
+    if args.team:
+        team = Path(args.team).expanduser()
+        if not _is_dir(team):
+            print("Not a folder: %s" % team, file=err)
+            return 2
+        snapshots, skipped = collect_team(team)
+        out.write("\n".join(_visible(line) for line in render_team(team, snapshots, skipped, today or datetime.date.today().isoformat())) + "\n")
         return 0
 
     folders = []
@@ -2099,6 +2604,21 @@ def main(argv=None, home=None, out=None, err=None, today=None):
         print("The report cannot be saved through a link: %s" % report, file=err)
         return 2
 
+    names = [str(folder) for folder in folders]
+    weeks = None
+    if args.weekly:
+        weeks = Path(args.weekly_dir).expanduser() if args.weekly_dir else home / WEEKS_DIR
+        # resolve() follows every link in the path, so a linked parent shows where the folder really is.
+        claude_home = (home / ".claude").resolve()
+        real = weeks.resolve()
+        if real == claude_home or claude_home in real.parents:
+            print("The snapshot folder must be outside your Claude setup folder (%s): %s" % (claude_home, weeks), file=err)
+            return 2
+        target = snapshot_path(weeks, setup_id(names), today or datetime.date.today().isoformat(), args.name)
+        if os.path.islink(weeks) or os.path.islink(target):
+            print("The snapshot cannot be saved through a link: %s" % weeks, file=err)
+            return 2
+
     advice = None
     if args.advice:
         advice_file = Path(args.advice).expanduser()
@@ -2112,17 +2632,41 @@ def main(argv=None, home=None, out=None, err=None, today=None):
 
     setup = discover(home, folders)
     results = run_checks(setup)
-    names = [str(folder) for folder in folders]
     if args.json:
         out.write(render_json(names, results))
         return 0
     structure = structure_map(home, setup)
+    today = today or datetime.date.today().isoformat()
+
+    progress, saved_snapshot, last = None, None, None
+    if weeks is not None:
+        snapshot = make_snapshot(names, results, structure, today, args.name)
+        earlier = earlier_snapshots(weeks, snapshot)
+        progress = progress_rows(earlier, snapshot)
+        if earlier:
+            last = (earlier[-1]["date"], compare_snapshots(earlier[-1], snapshot)[0])
+        target = snapshot_path(weeks, snapshot["setup_id"], today, args.name)
+        try:
+            weeks.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+            saved_snapshot = "Snapshot saved: %s" % target
+        except OSError as error:
+            saved_snapshot = "The snapshot could not be saved to %s (%s)" % (target, type(error).__name__)
+
+    if args.nudge:
+        out.write("\n".join(_visible(line) for line in nudge_lines(results, last)) + "\n")
+        if saved_snapshot:
+            print(_visible(saved_snapshot), file=err)
+        return 0
+
     try:
-        report.write_bytes(render_pdf(names, results, today or datetime.date.today().isoformat(), structure, advice))
+        report.write_bytes(render_pdf(names, results, today, structure, advice, progress))
         saved = "PDF report saved: %s" % report
     except OSError as error:
         saved = "The PDF report could not be saved to %s (%s)" % (report, type(error).__name__)
-    out.write(render_text(names, results, structure) + "\n" + _visible(saved) + "\n")
+    if saved_snapshot:
+        saved += "\n" + saved_snapshot
+    out.write(render_text(names, results, structure, progress) + "\n" + _visible(saved) + "\n")
     return 0
 
 
