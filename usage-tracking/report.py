@@ -344,10 +344,12 @@ ACADEMY = {
                "https://academy.claude.com/tutorials/teach-claude-your-way-of-working-using-skills"),
 }
 COSTS_URL = "https://code.claude.com/docs/en/costs"
-KIND_ORDER = ("accept", "cost", "spend", "dropped", "nouse", "shared", "loaded", "plan", "personal")
+KIND_ORDER = ("accept", "cost", "spend", "dropped", "nouse", "shared", "loaded", "bypass", "plan", "personal")
 PRIVATE = ("personal", "unknown")  # origins whose names only their own person may see
 COST_PER_DAY_LIMIT = 30.0
 PLAN_MIN_SESSIONS = 5
+BYPASS_MIN_SESSIONS = 2  # sessions that end in bypassPermissions mode before it is flagged
+BEST_PRACTICES_URL = "https://claude.dev/blog/rethinking-claude-code-best-practices/"
 DROP_MIN_BEFORE = 4
 OWNER_NOTE = ("From Anthropic's docs, not checked by us: the Analytics API field names (cost amount in cents; "
               "api_actor records without an email are skipped), the $30 per active day figure, and whether the "
@@ -880,6 +882,23 @@ def signals(a, view="owner", me="", with_drop=True):
                 "You used your personal skill %s %s." % (s, plural(n, "time")), "your owner",
                 "I use my skill %s a lot. Could we make it a company skill so the team can use it?" % s,
                 lesson="skills"))
+    bypass = sorted(who for who, P in a["nums"]["people"].items()
+                    if mine(who) and P["modes"]["bypassPermissions"] >= BYPASS_MIN_SESSIONS)
+    if owner and bypass:
+        out.append(_sig("bypass", "", None, len(bypass), "%s skip permission checks" % plural(len(bypass), "person", "people"),
+            "%s ended %d or more Claude Code sessions in bypass permissions mode this week, so nothing was checked "
+            "before a command ran." % (plural(len(bypass), "person", "people"), BYPASS_MIN_SESSIONS), "everyone",
+            "A tip: auto mode now lets Claude run everyday commands without asking, and still stops the risky ones. "
+            "If you use bypass permissions mode, try auto mode instead, and add deny rules for what cannot be undone.",
+            pointer="Auto mode and deny rules: " + BEST_PRACTICES_URL))
+    elif not owner and me in bypass:
+        n = a["nums"]["people"][me]["modes"]["bypassPermissions"]
+        out.append(_sig("bypass", me, None, n, "you skip permission checks",
+            "You ended %s in bypass permissions mode this week (approximate: the mode at the end of each session)."
+            % plural(n, "session"), "you",
+            "Try auto mode instead: Claude runs everyday commands without asking and still stops the risky ones. Add "
+            "deny rules for what cannot be undone, such as force pushes and merges.",
+            pointer="Auto mode and deny rules: " + BEST_PRACTICES_URL))
     if not owner and me in a["nums"]["people"]:
         P = a["nums"]["people"][me]
         if P["summaries"] >= PLAN_MIN_SESSIONS and P["plan_mode_uses"] == 0 and P["modes"]["plan"] == 0:
@@ -949,6 +968,10 @@ def closure_one(sig, a):
         return "Closed" if used else "Can't tell"
     if kind == "spend":
         return "Closed" if a["shares"].get(who, 1.0) < SPEND_SHARE else "Can't tell"
+    if kind == "bypass":
+        people = [who] if who else list(a["nums"]["people"])
+        seen = [a["nums"]["people"][p] for p in people if p in a["nums"]["people"]]
+        return "Closed" if any(P["summaries"] for P in seen) else "Can't tell"
     return "Can't tell"
 
 
@@ -985,6 +1008,8 @@ def _fmt(v, kind="n"):
         return "$%.2f" % v
     if kind == "ratio":
         return "%.1f" % v
+    if kind == "pct":
+        return "%d%%" % int(100.0 * v + 0.5)
     if isinstance(v, float) and v != int(v):
         return "%.1f" % v
     return "{:,}".format(int(v))
@@ -1000,6 +1025,13 @@ def _io(p):
 
 def _cache(p):
     return sum(t[2] + t[3] for t in p["models"].values())
+
+
+def _cache_hit(p):
+    """Share of input tokens read from the cache: cache reads / (input + cache reads + cache writes).
+    Anthropic's posts on cost and prompt caching say to watch this number; a low share costs more per task."""
+    total = sum(t[0] + t[2] + t[3] for t in p["models"].values())
+    return sum(t[2] for t in p["models"].values()) / float(total) if total else None
 
 
 # (label, value from one person's numbers, format). Cost is added when a price file is given.
@@ -1018,6 +1050,7 @@ METRICS = [
     ("Subagent calls", lambda p: p["subagent_calls"], "n"),
     ("Tokens, input + output", _io, "n"),
     ("Cache tokens, read + written", _cache, "n"),
+    ("Cache hit rate (approx.)", _cache_hit, "pct"),
 ]
 TEAM_ONLY = ("Active days",)  # not summed across people
 
