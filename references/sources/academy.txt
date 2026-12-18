@@ -1,0 +1,2 @@
+# Claude Academy: every page in the sitemap (courses, lessons, tutorials, use cases).
+sitemap: https://academy.claude.com/sitemap.xml
