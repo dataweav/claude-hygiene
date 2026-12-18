@@ -310,6 +310,8 @@ class InterviewPromptTest(unittest.TestCase):
 
     def test_it_asks_for_procedure_steps_known_sources_and_a_plain_title(self):
         self.assertIn("Write each step as one full sentence of procedure", self.block)
+        self.assertIn("traps are what the agent cannot guess", self.block)
+        self.assertIn("phrases I would really say", self.block)
         self.assertIn("does not end in \"assistant\"", self.block)
         self.assertIn("meetings, ClickUp, Google Drive, Gmail, Slack, GitHub", self.block)
         self.assertIn('so "read" is a wish for later', self.block)
@@ -494,6 +496,8 @@ SOURCES = {
     "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices",
     "https://code.claude.com/docs/en/sub-agents",
     "https://academy.claude.com/tutorials/one-request-a-workflow-or-an-agent",
+    "https://claude.dev/blog/lessons-from-building-claude-code-how-we-use-skills/",
+    "https://claude.dev/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models/",
 }
 BANNED = r"\b(command|skill|hook|mcp)\b"
 
@@ -587,8 +591,9 @@ class CheckAndEvalsPromptTest(unittest.TestCase):
         self.assertEqual(rules, [str(n) for n in range(1, len(rules) + 1)])
         for part in ("Simplest thing", "1,024 characters", "Stop rule", "Review checkpoint", "Clear steps"):
             self.assertIn(part, block)
-        self.assertEqual(len(rules), 6)
-        self.assertIn("6 rules", read("CHECK.md").split("````")[0])
+        self.assertEqual(len(rules), 7)
+        self.assertIn("7 rules", read("CHECK.md").split("````")[0])
+        self.assertIn("Not over-specified.", block)
         self.assertNotIn('speaks as "I" or "you"', block)
         self.assertIn('Do not mark "Improve" for the word "you"', block)
         self.assertIn("EVALS.md drafts", block)

@@ -83,6 +83,7 @@ class Flags(ReportBase):
         a = self.run_report(evs + ev("ann@x.test", "other", "personal"))
         self.assertEqual(len(a["flags"]), 1)
         self.assertIn("rev is loaded for 2 people and nobody used it", a["flags"][0])
+        self.assertIn("Claude picks a skill by its description", a["signals"][0]["message"])
 
     def test_loaded_by_one_or_used_no_flag(self):
         a = self.run_report([loaded("ann@x.test", [("rev", "company")])] + ev("ann@x.test", "o", "personal"))
