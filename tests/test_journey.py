@@ -416,6 +416,7 @@ class TeamTests(JourneyCase):
         self.assertIn("The team view starts at 3 people. This folder has 2 people", out)
         self.assertIn("each person's weekly run is their own plan", out)
         self.assertIn("python3 hygiene_check.py --weekly --name YOUR_NAME YOUR_PROJECT_FOLDER", out)
+        out = out.replace(str(team), "<team>")  # a random temp folder name can hold "bo" or "ana"
         for word in ("ana", "bo", "Top gaps", "Team totals", "Can help"):
             self.assertNotIn(word, out.split("Who sees what")[0] + out.split("\n", 2)[2])
 

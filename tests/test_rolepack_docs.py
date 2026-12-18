@@ -497,6 +497,8 @@ SOURCES = {
     "https://code.claude.com/docs/en/sub-agents",
     "https://academy.claude.com/tutorials/one-request-a-workflow-or-an-agent",
     "https://claude.dev/blog/lessons-from-building-claude-code-how-we-use-skills/",
+    "https://claude.dev/blog/rethinking-claude-code-best-practices/",
+    "https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/",
     "https://claude.dev/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models/",
 }
 BANNED = r"\b(command|skill|hook|mcp)\b"
@@ -591,8 +593,9 @@ class CheckAndEvalsPromptTest(unittest.TestCase):
         self.assertEqual(rules, [str(n) for n in range(1, len(rules) + 1)])
         for part in ("Simplest thing", "1,024 characters", "Stop rule", "Review checkpoint", "Clear steps"):
             self.assertIn(part, block)
-        self.assertEqual(len(rules), 7)
-        self.assertIn("7 rules", read("CHECK.md").split("````")[0])
+        self.assertEqual(len(rules), 8)
+        self.assertIn("8 rules", read("CHECK.md").split("````")[0])
+        self.assertIn("Checkable result.", block)
         self.assertIn("Not over-specified.", block)
         self.assertNotIn('speaks as "I" or "you"', block)
         self.assertIn('Do not mark "Improve" for the word "you"', block)
