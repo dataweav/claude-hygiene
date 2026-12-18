@@ -8,7 +8,13 @@ Usage:
     python3 references/fetch_references.py academy --skip-existing
 
 Each source is a list in references/sources/<name>.txt: one URL per line, or a line
-"sitemap: <url>" that expands to every <loc> in that sitemap. '#' starts a comment.
+"sitemap: <url>" that expands to every <loc> in that sitemap. A line "exclude: <regex>"
+drops every URL that the regex matches (for example the translated copies of each page).
+'#' starts a comment.
+
+Academy lessons load their video transcript from JavaScript: either a module of its own (a
+<link rel="modulepreload"> under /transcripts/) or a string inside the lesson module (under
+/lessons/) that the video takes as transcript=. The fetcher adds that text under "## Transcript".
 
 Writes, next to this script:
     <name>/pages/<slug>.md   full text with a header (url, title, fetched_at, sha256). Not committed.
@@ -167,6 +173,36 @@ def kind_for(url):
             "blog": "blog", "docs": "docs", "engineering": "engineering", "resources": "article"}.get(path[0], path[0])
 
 
+_TRANSCRIPT_LINK = re.compile(r'<link\b[^>]*rel="modulepreload"[^>]*href="([^"]*/(?:transcripts|lessons)/[^"]*\.js)"',
+                              re.IGNORECASE)
+_TEMPLATE = r"=\s*`((?:[^`\\]|\\.)*)`"
+
+
+def transcript_links(page, url):
+    """Absolute URLs of the transcript and lesson modules that a lesson page preloads."""
+    return [urllib.parse.urljoin(url, html.unescape(href)) for href in _TRANSCRIPT_LINK.findall(page)]
+
+
+def _unescape_js(text):
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), text, flags=re.DOTALL).strip()
+
+
+def transcript_text(module):
+    """The Markdown string that a transcript module exports, or "" when it has none."""
+    match = re.search(_TEMPLATE, module, re.DOTALL)
+    return _unescape_js(match.group(1)) if match else ""
+
+
+def lesson_transcripts(module):
+    """The transcript strings defined inside a lesson module (a video's transcript:<name> argument)."""
+    texts = []
+    for name in dict.fromkeys(re.findall(r"\btranscript:([A-Za-z_$][\w$]*)", module)):
+        match = re.search(r"(?<![\w$.])%s%s" % (re.escape(name), _TEMPLATE), module, re.DOTALL)
+        if match:
+            texts.append(_unescape_js(match.group(1)))
+    return texts
+
+
 def get(url, timeout=30):
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xml"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -190,17 +226,22 @@ def read_source(name):
     path = HERE / "sources" / ("%s.txt" % name)
     if not path.is_file():
         raise SystemExit("No source list %s" % path)
-    urls = []
+    urls, excludes = [], []
     for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip() if not line.lstrip().startswith("sitemap:") else line.strip()
+        stripped = line.strip()
+        line = stripped if stripped.startswith(("sitemap:", "exclude:")) else line.split("#", 1)[0].strip()
         if not line:
             continue
-        if line.startswith("sitemap:"):
+        if line.startswith("exclude:"):
+            excludes.append(re.compile(line.split(":", 1)[1].strip()))
+        elif line.startswith("sitemap:"):
             urls += sitemap_urls(line.split(":", 1)[1].strip())
         else:
             urls.append(line)
     seen, unique = set(), []
     for url in urls:
+        if any(pattern.search(url) for pattern in excludes):
+            continue
         if url not in seen:
             seen.add(url)
             unique.append(url)
@@ -241,6 +282,17 @@ def fetch_one(url, out_dir, now):
         row["status"] = "error: %s" % str(error)[:120]
         return row
     title, text = html_to_markdown(page, final)
+    for link in transcript_links(page, final):
+        if not allowed(link):
+            continue
+        try:
+            module = get(link)[1]
+        except (urllib.error.URLError, OSError, ValueError):
+            continue
+        found = lesson_transcripts(module) if "/lessons/" in link else [transcript_text(module)]
+        for extra in filter(None, found):
+            row["transcripts"] = row.get("transcripts", 0) + 1
+            text += "\n\n## Transcript\n\n" + re.sub(r"^# .*\n+", "", extra)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     slug = slug_for(url)
     file = out_dir / "pages" / (slug + ".md")
