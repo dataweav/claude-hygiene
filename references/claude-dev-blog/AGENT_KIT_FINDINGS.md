@@ -61,9 +61,11 @@ wait until PR 7 is merged, because PR 7 edits the same files. Each point names i
     failures (incidents, reverts, notes), and keep answers out of the agent's reach.
     (automating-eval-design-and-hillclimbing, solving-code-review-at-anthropic)
 
-## For this repo after PR 7 merges
+## For this repo (done Dec 18, after PR 7)
 
-- `rolepack/CHECK.md`: add a rule "Outcome check: the pack says how to tell the result is right" (point 1), and
-  extend rule 4 (stop rule) with the try limit (point 3).
-- `rolepack/INTERVIEW.md`: one question for the trap and one for "how do we know it worked", inside the existing
-  7-question budget by merging into the last-real-case question.
+- `rolepack/CHECK.md`: rule 8, "Checkable result": the last step's output says what a good result looks like,
+  specific enough to tell right from wrong (point 1). This fits schema 2, so it needs no new field.
+- `rolepack/INTERVIEW.md`: question 5 also asks "How would you tell a good result from a bad one?" and writes the
+  answer into the last step's output. It stays inside the 7-question budget.
+- Not done: the try limit (point 3). The stop line is a fixed string that the build and the schema tests depend on,
+  so changing it belongs together with the personal-agents kit.

@@ -1,6 +1,6 @@
 # The check prompt: review a role pack
 
-Copy the block below into Claude Code, in the folder that holds your `role-pack.json`. Claude reads that one file, only after you say yes, and prints a short table: 7 rules, each marked "Pass" or "Improve", with one next step for every "Improve". Then it names the one change to make first. It changes nothing and writes no file. It is judged by an AI, so its answer can differ from run to run.
+Copy the block below into Claude Code, in the folder that holds your `role-pack.json`. Claude reads that one file, only after you say yes, and prints a short table: 8 rules, each marked "Pass" or "Improve", with one next step for every "Improve". Then it names the one change to make first. It changes nothing and writes no file. It is judged by an AI, so its answer can differ from run to run.
 
 To make the changes, write them down as notes in `role-notes.md` and use `NEXT.md`, which drafts the next version from your notes.
 
@@ -18,7 +18,8 @@ Print one table with at most 8 rows and these columns: Rule, Result, Next step. 
 4. Stop rule. role.anti_jobs holds a line that says to stop and ask when a source is missing or a step fails. Improve if there is none.
 5. Review checkpoint. If the result goes to someone other than the person, the step before it leaves is a step the person does, with skill null. Pass if the result stays with the person. Improve if it leaves without such a step.
 6. Clear steps. Every skill step is a full sentence that a new colleague could follow, and no skill has side effects without a step the person does after it. Improve if a step is a fragment or too vague to follow, or if a skill with side effects has no such step after it.
-7. Not over-specified. Skill steps give the goal and the limits of each step, and spend their words on traps the agent could not guess, not on what any capable colleague already knows. Improve if a skill reads like a click-by-click script, repeats general knowledge, or writes rules in capitals such as MUST or NEVER where plain words would do. Then, under the table, say once that EVALS.md drafts outcome test cases from my notes.
+7. Not over-specified. Skill steps give the goal and the limits of each step, and spend their words on traps the agent could not guess, not on what any capable colleague already knows. Improve if a skill reads like a click-by-click script, repeats general knowledge, or writes rules in capitals such as MUST or NEVER where plain words would do.
+8. Checkable result. The output of the last step says what a good result looks like, specific enough that the person could tell a right result from a wrong one, such as what it must contain or which numbers must match a source. Improve if it only names the result, such as "a report" or "a summary". Then, under the table, say once that EVALS.md drafts outcome test cases from my notes.
 
 Judge only what is in the file. If a rule cannot be judged from it, write "Improve" and say in the next step what is missing. Never quote a value that looks like a key, and write no name of a person.
 
@@ -36,4 +37,5 @@ The rules come from Anthropic's pages. These limits and quotes come from Anthrop
 - A helper agent keeps a side task out of the main chat: [Subagents](https://code.claude.com/docs/en/sub-agents).
 - Test cases that grade the result: [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents).
 - Goal and limits instead of every step, a section for traps, and plain rules instead of capitals (rule 7): Anthropic's posts [Lessons from building Claude Code: How we use skills](https://claude.dev/blog/lessons-from-building-claude-code-how-we-use-skills/) and [The new rules of context engineering for Claude 5 generation models](https://claude.dev/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models/), read on 2026-12-18. Newer models follow instructions closely, so over-specified skills make them worse, not better.
+- A result the agent can be checked against (rule 8): Anthropic's posts [Rethinking Claude Code best practices](https://claude.dev/blog/rethinking-claude-code-best-practices/) (2026-12-16) and [How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/) (2026-11-16), read on 2026-12-18. Both say the strongest lever is a check the work must pass, defined before the work.
 - Whether a job needs an agent at all: the Academy tutorial [One request, a workflow, or an agent](https://academy.claude.com/tutorials/one-request-a-workflow-or-an-agent) (10 min). Academy is Anthropic's, not ours.
