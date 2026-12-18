@@ -62,6 +62,53 @@ class SkillAdvisoryTests(AdvisoryCase):
         self.assertIn("a-skill-desc-long", self.items())
 
 
+class PromptingAdvisoryTests(AdvisoryCase):
+    """From Anthropic's guidance for its newest models: plain rules, no blanket tool or re-check lines."""
+
+    def claude_md(self, text):
+        return self.write(self.project / "CLAUDE.md", "# Project\n\nRun `pytest -q` to verify.\n" + text)
+
+    def test_five_all_caps_rule_words_are_found(self):
+        self.claude_md("You MUST do a.\nNEVER do b.\nALWAYS c.\nIMPORTANT: d.\nDO NOT e.\n")
+        found = self.items()["a-shouting"]["found"]
+        self.assertEqual(len(found), 1)
+        self.assertIn("5 all-caps rule words", found[0])
+
+    def test_four_or_lower_case_or_inside_code_is_clean(self):
+        self.claude_md("You MUST do a.\nNEVER b.\nAlways c. Never d. Must e.\n```\nMUST NEVER ALWAYS CRITICAL\n```\nIMPORTANT: f.\n")
+        self.assertNotIn("a-shouting", self.items())
+
+    def test_a_shouting_skill_is_found(self):
+        self.skill(self.project / ".claude", "loud", body="MUST a. MUST b. NEVER c. ALWAYS d. CRITICAL e.\n")
+        found = self.items()["a-shouting"]["found"]
+        self.assertTrue(found[0].startswith(str(self.project / ".claude" / "skills" / "loud" / "SKILL.md")))
+        self.assertIn("such as MUST", found[0])
+
+    def test_blanket_tool_and_recheck_lines_are_found_with_line_numbers(self):
+        self.claude_md(
+            "If in doubt, use the search tool.\n"
+            "Default to using subagents.\n"
+            "Always double-check your work before you answer.\n"
+            "Use a subagent to verify your changes.\n"
+        )
+        found = self.items()["a-overprompt"]["found"]
+        self.assertEqual(len(found), 4)
+        self.assertIn("line 4:", found[0])
+        self.assertIn("If in doubt", found[0])
+
+    def test_a_named_test_command_is_not_overprompting(self):
+        self.claude_md("Before a commit, run `make test` and `ruff check .`.\nCheck the logs when CI fails.\n")
+        self.assertEqual(self.items(), {})
+
+    def test_the_new_items_never_change_the_score(self):
+        self.claude_md("Do a. Do b. Skip c. Do d. Keep e.\nUse grep for text search.\n")
+        before = hc.score(hc.run_checks(self.found()))
+        self.claude_md("MUST a. MUST b. NEVER c. ALWAYS d. CRITICAL e.\nIf in doubt, use grep.\n")
+        self.assertIn("a-shouting", self.items())
+        self.assertIn("a-overprompt", self.items())
+        self.assertEqual(before, hc.score(hc.run_checks(self.found())))
+
+
 class AgentAdvisoryTests(AdvisoryCase):
     def agent(self, base, rel, text):
         return self.write(base / ".claude" / "agents" / rel, text)
@@ -164,7 +211,16 @@ class ShapeTests(AdvisoryCase):
     def test_every_advisory_has_an_id_title_prompt_and_the_source_words(self):
         self.assertEqual(
             hc.ADVISORY_IDS,
-            ("a-skill-long", "a-skill-desc-long", "a-agent-frontmatter", "a-agent-dup-name", "a-mcp-invalid", "a-mcp-literal-secret"),
+            (
+                "a-skill-long",
+                "a-skill-desc-long",
+                "a-agent-frontmatter",
+                "a-agent-dup-name",
+                "a-mcp-invalid",
+                "a-mcp-literal-secret",
+                "a-shouting",
+                "a-overprompt",
+            ),
         )
         for item_id, title, source, prompt in hc.ADVISORY_INFO:
             self.assertRegex(item_id, hc._PLAN_ID.pattern)

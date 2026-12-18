@@ -1,0 +1,213 @@
+{
+ "source": "model-guidance",
+ "generated_at": "2026-12-18T08:52:11Z",
+ "counts": {
+  "ok": 20
+ },
+ "pages": [
+  {
+   "url": "https://claude.com/blog/a-field-guide-to-claude-fable-finding-your-unknowns",
+   "kind": "blog",
+   "fetched_at": "2026-12-18T08:51:53Z",
+   "title": "A field guide to Claude Fable 5: Finding your unknowns | Claude by Anthropic",
+   "file": "pages/claude.com__blog__a-field-guide-to-claude-fable-finding-your-unknowns.md",
+   "sha256": "76e056eff8de506a15ab284b13bb9348bebaebcc9723afdb67f22a8e71b34ef4",
+   "chars": 15072,
+   "status": "ok",
+   "final_url": "https://claude.com/resources/articles/a-field-guide-to-claude-fable-finding-your-unknowns"
+  },
+  {
+   "url": "https://claude.com/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code",
+   "kind": "blog",
+   "fetched_at": "2026-12-18T08:51:52Z",
+   "title": "A harness for every task: dynamic workflows in Claude Code / claude.dev Blog",
+   "file": "pages/claude.com__blog__a-harness-for-every-task-dynamic-workflows-in-claude-code.md",
+   "sha256": "5797451945cb06d8d85ca6aa03a6e439cfe739e845d97014ab399d357ce40ef7",
+   "chars": 18409,
+   "status": "ok",
+   "final_url": "https://claude.dev/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code/"
+  },
+  {
+   "url": "https://claude.com/blog/lessons-from-building-claude-code-prompt-caching-is-everything",
+   "kind": "blog",
+   "fetched_at": "2026-12-18T08:51:54Z",
+   "title": "Lessons from building Claude Code: Prompt caching is everything / claude.dev Blog",
+   "file": "pages/claude.com__blog__lessons-from-building-claude-code-prompt-caching-is-everything.md",
+   "sha256": "f12ad573512a52b7dd78b0fda8b606a7c927f8b5d191ea781ccf5d6797db343b",
+   "chars": 11446,
+   "status": "ok",
+   "final_url": "https://claude.dev/blog/lessons-from-building-claude-code-prompt-caching-is-everything/"
+  },
+  {
+   "url": "https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop",
+   "kind": "article",
+   "fetched_at": "2026-12-18T08:51:56Z",
+   "title": "Building agents: When to fold subagents into your main agent loop  | Claude by Anthropic",
+   "file": "pages/claude.com__resources__articles__building-agents-when-to-fold-subagents-into-your-main-agent-loop.md",
+   "sha256": "b457b23f2db2bdfc5adc269b339f1d71a59555605aa0b390db2154324eac43c1",
+   "chars": 20845,
+   "status": "ok"
+  },
+  {
+   "url": "https://claude.com/resources/articles/reducing-cost-and-improving-performance-with-claude-platform",
+   "kind": "article",
+   "fetched_at": "2026-12-18T08:51:57Z",
+   "title": "Reducing cost and improving performance with Claude Platform | Claude by Anthropic",
+   "file": "pages/claude.com__resources__articles__reducing-cost-and-improving-performance-with-claude-platform.md",
+   "sha256": "df9b4254d66fa07d30ee6fcb53c0d069a5be6c8ea3ae16b08b8c4c08bdc19123",
+   "chars": 20501,
+   "status": "ok"
+  },
+  {
+   "url": "https://claude.dev/blog/lessons-from-building-claude-code-how-we-use-skills/",
+   "kind": "blog",
+   "fetched_at": "2026-12-18T08:51:49Z",
+   "title": "Lessons from building Claude Code: How we use skills / claude.dev Blog",
+   "file": "pages/claude.dev__blog__lessons-from-building-claude-code-how-we-use-skills.md",
+   "sha256": "9027a39bc1a42bfcb712e0103fd8317edecbe5d7886c258c5f725d6fed5346e4",
+   "chars": 18775,
+   "status": "ok"
+  },
+  {
+   "url": "https://claude.dev/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models/",
+   "kind": "blog",
+   "fetched_at": "2026-12-18T08:51:47Z",
+   "title": "The new rules of context engineering for Claude 5 generation models / claude.dev Blog",
+   "file": "pages/claude.dev__blog__the-new-rules-of-context-engineering-for-claude-5-generation-models.md",
+   "sha256": "112836c0f552798ea1005111003aeb61f026d292587be100aeb9716c29322184",
+   "chars": 12394,
+   "status": "ok"
+  },
+  {
+   "url": "https://claude.dev/blog/unhobbling-agent-harnesses/",
+   "kind": "blog",
+   "fetched_at": "2026-12-18T08:51:50Z",
+   "title": "Unhobbling agent harnesses / claude.dev Blog",
+   "file": "pages/claude.dev__blog__unhobbling-agent-harnesses.md",
+   "sha256": "9507f12cb19583f506b5fff242ba3eb8cfcaeb974eb4dc245ba749de4aca7930",
+   "chars": 17837,
+   "status": "ok"
+  },
+  {
+   "url": "https://claude.dev/blog/using-claude-code-the-unreasonable-effectiveness-of-html/",
+   "kind": "blog",
+   "fetched_at": "2026-12-18T08:51:51Z",
+   "title": "Using Claude Code: The unreasonable effectiveness of HTML / claude.dev Blog",
+   "file": "pages/claude.dev__blog__using-claude-code-the-unreasonable-effectiveness-of-html.md",
+   "sha256": "3ab5e89a1d78824cefec330106f3f79e4c6222833e39af67a89ee7417f35d5d2",
+   "chars": 15269,
+   "status": "ok"
+  },
+  {
+   "url": "https://code.claude.com/docs/en/best-practices",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:11Z",
+   "title": "Best practices for Claude Code - Claude Code Docs",
+   "file": "pages/code.claude.com__docs__en__best-practices.md",
+   "sha256": "48792a35645f61d99f507c07e76757d15816ae3287cc1061450e8ba4ca4da533",
+   "chars": 51171,
+   "status": "ok"
+  },
+  {
+   "url": "https://code.claude.com/docs/en/memory",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:07Z",
+   "title": "How Claude remembers your project - Claude Code Docs",
+   "file": "pages/code.claude.com__docs__en__memory.md",
+   "sha256": "c74c5dfa5e447b9ef5ec038c86660ef9b065362ddbf258f557cfe9ad01804298",
+   "chars": 51283,
+   "status": "ok"
+  },
+  {
+   "url": "https://code.claude.com/docs/en/skills",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:08Z",
+   "title": "Extend Claude with skills - Claude Code Docs",
+   "file": "pages/code.claude.com__docs__en__skills.md",
+   "sha256": "27c5c73da7f7621914a93626a026bc00b7c051f7dc6f4b9d2379f9abc54a8f4a",
+   "chars": 103523,
+   "status": "ok"
+  },
+  {
+   "url": "https://code.claude.com/docs/en/sub-agents",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:10Z",
+   "title": "Create custom subagents - Claude Code Docs",
+   "file": "pages/code.claude.com__docs__en__sub-agents.md",
+   "sha256": "9d466bd512da6a18bd9b41aab74f49078c899aa65caf8510ec4c066a955ce242",
+   "chars": 107311,
+   "status": "ok"
+  },
+  {
+   "url": "https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:06Z",
+   "title": "Optimizing for cost and intelligence - Claude Platform Docs",
+   "file": "pages/platform.claude.com__docs__en__about-claude__models__optimizing-for-cost-and-intelligence.md",
+   "sha256": "ae1521ce84049fb79e86d2afd38ba0998298eb370eecae250ab0f8d0a5f6ef84",
+   "chars": 171855,
+   "status": "ok"
+  },
+  {
+   "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:51:59Z",
+   "title": "Prompting best practices - Claude Platform Docs",
+   "file": "pages/platform.claude.com__docs__en__build-with-claude__prompt-engineering__claude-prompting-best-practices.md",
+   "sha256": "1f09a7a48cb95f798bbc43e4361c83b7a70aed9f17d7e3ece7212e337b9fccf1",
+   "chars": 80315,
+   "status": "ok"
+  },
+  {
+   "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:03Z",
+   "title": "Prompting Claude Fable 5.2 - Claude Platform Docs",
+   "file": "pages/platform.claude.com__docs__en__build-with-claude__prompt-engineering__prompting-claude-fable-5-2.md",
+   "sha256": "6732eaa0bb733e322be016743e5d4d63c104764184dce8b8ff840708244a6256",
+   "chars": 27862,
+   "status": "ok"
+  },
+  {
+   "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:05Z",
+   "title": "Prompting Claude Haiku 5.5 - Claude Platform Docs",
+   "file": "pages/platform.claude.com__docs__en__build-with-claude__prompt-engineering__prompting-claude-haiku-5-5.md",
+   "sha256": "b2658b851c4ed35eeb6de974862913389024c8b5ec5f634695616f8b26d23006",
+   "chars": 15255,
+   "status": "ok"
+  },
+  {
+   "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:01Z",
+   "title": "Prompting Claude Opus 5 - Claude Platform Docs",
+   "file": "pages/platform.claude.com__docs__en__build-with-claude__prompt-engineering__prompting-claude-opus-5.md",
+   "sha256": "bd1c717eb02387b69a50dd7040e9c46fe493577fd3fb74146836eea418260d59",
+   "chars": 12801,
+   "status": "ok"
+  },
+  {
+   "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5",
+   "kind": "docs",
+   "fetched_at": "2026-12-18T08:52:02Z",
+   "title": "Prompting Claude Sonnet 5 - Claude Platform Docs",
+   "file": "pages/platform.claude.com__docs__en__build-with-claude__prompt-engineering__prompting-claude-sonnet-5.md",
+   "sha256": "cdf067963b5d624603f411136b1e03f72a4e5e34e08bf05e95d6d7ab84a4d21f",
+   "chars": 15995,
+   "status": "ok"
+  },
+  {
+   "url": "https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents",
+   "kind": "engineering",
+   "fetched_at": "2026-12-18T08:51:58Z",
+   "title": "Effective context engineering for AI agents \\ Anthropic",
+   "file": "pages/www.anthropic.com__engineering__effective-context-engineering-for-ai-agents.md",
+   "sha256": "8c0ccfba34e8ddce34ef2aef5a4099e56a199195de21bb08f1a4c16d82c1b7ac",
+   "chars": 22207,
+   "status": "ok",
+   "final_url": "https://www.anthropic.com/research/effective-context-engineering-for-ai-agents"
+  }
+ ]
+}

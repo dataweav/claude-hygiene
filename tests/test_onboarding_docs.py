@@ -46,6 +46,21 @@ class OnboardingDocsTest(unittest.TestCase):
                 for url in urls:
                     self.assertIn(url.rstrip(".,;"), ALLOWED)
 
+    def test_every_academy_link_is_in_the_fetched_index_when_there_is_one(self):
+        # references/academy/index.json is written by references/fetch_references.py from the Academy sitemap.
+        index = REPO / "references" / "academy" / "index.json"
+        if not index.is_file():
+            self.skipTest("no fetched Academy index")
+        import json
+        pages = {row["url"].rstrip("/"): row for row in json.loads(text(index))["pages"]}
+        links = set(ALLOWED)
+        for path in PAGES + [REPO / "usage-tracking" / "report.py"]:
+            links |= {url.rstrip(".,;") for url in URL.findall(text(path))}
+        for url in sorted(links):
+            with self.subTest(url=url):
+                self.assertIn(url.rstrip("/"), pages)
+                self.assertIn(pages[url.rstrip("/")]["status"], ("ok", "thin"))
+
     def test_the_four_levels_are_present_in_order(self):
         source = text(REPO / "ONBOARDING.md")
         blocks = level_blocks(source)

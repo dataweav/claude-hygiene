@@ -30,6 +30,7 @@ It is a ladder, not a box. Everyone starts somewhere, and you can stop on any st
 ### L4: power user (Claude Code, agents)
 - You can tell: you work in Claude Code, or you run several steps with little help from you.
 - Next step: before you build, ask whether the job is one request, a workflow or an agent. Then use `rolepack/START.md`.
+- Keep it lean: newer Claude models need fewer and plainer rules. If your CLAUDE.md or skills were written for older models, run `/doctor` in Claude Code and read "Also worth a look" in the hygiene report. Why: `references/NOTES.md`.
 - Academy:
   - [One request, a workflow, or an agent](https://academy.claude.com/tutorials/one-request-a-workflow-or-an-agent) (tutorial, 10 min)
   - [Claude Code 101](https://academy.claude.com/courses/claude-code-101) (course, 1.5 hr)

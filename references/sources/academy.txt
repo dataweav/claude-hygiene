@@ -1,0 +1,4 @@
+# Claude Academy: every page in the sitemap (courses, lessons, tutorials, use cases).
+sitemap: https://academy.claude.com/sitemap.xml
+# Skip the translated copies of each page; keep the English originals.
+exclude: ^https://academy\.claude\.com/(de|es|fr|ja|ko|zh-CN|zh-TW)(/|$)
