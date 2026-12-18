@@ -1,0 +1,9 @@
+{
+  "_note": "EXAMPLE ONLY. Every number below is a made-up placeholder, not a real price. Replace them with the current list prices from Anthropic's pricing page before you trust any cost in the report. Prices are dollars per million tokens. A model name matches the longest prefix below.",
+  "as_of": "1970-01-01",
+  "source": "placeholder, replace with the pricing page you used",
+  "models": {
+    "claude-example-large": {"input": 1.0, "output": 2.0, "cache_read": 0.1, "cache_write": 1.25},
+    "claude-example-small": {"input": 0.5, "output": 1.0, "cache_read": 0.05, "cache_write": 0.6}
+  }
+}

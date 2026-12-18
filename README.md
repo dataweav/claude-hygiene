@@ -102,6 +102,18 @@ sh usage-tracking/install.sh
 
 It asks for your team name and your work email once (to change the email later, run it again with `--email <addr>`). Or paste [usage-tracking/INSTALL_PROMPT.md](usage-tracking/INSTALL_PROMPT.md) into Claude Code and let Claude do it. Each skill is tagged personal, company or third-party. `usage-tracking/report.py` turns the events into a weekly report. `--me <email>` is the personal view. The default owner view starts at 3 people and shows personal skills only as a count. It can read a saved file of Claude's own Claude Code numbers (`--claude-analytics FILE`). Each signal prints what happened and one next step, top 3 a week, and last week's 3 as closed or still open: see [usage-tracking/REPORT.md](usage-tracking/REPORT.md). Notice, opt-out, uninstall and what is sent: [usage-tracking/plugins/usage-tracking/README.md](usage-tracking/plugins/usage-tracking/README.md).
 
+### Your own numbers, and the team's
+
+From version 0.3.0 the plugin also sends one summary when a session ends. It reads that session's transcript on your machine and counts tool calls, lines changed, commits, PRs and tokens per model. It sends the counts and keeps a copy for you in `~/.claude/usage-tracking/my-usage.jsonl`. It never sends or stores the text, commands or paths. The notice is shown again before any of this is sent. Turn off only this part with `USAGE_SUMMARY=0`.
+
+```bash
+python3 usage-tracking/report.py --local
+```
+
+That shows your own week in numbers from your own machine, each with last week beside it. The owner view (from 3 people) shows team totals, never a per-person table. `--prices FILE` adds an estimated cost: the API list-price equivalent, not your bill. [usage-tracking/METRICS.md](usage-tracking/METRICS.md) lists each number Claude's own analytics shows, whether we collect it ourselves, and how exact ours is. Claude.ai chat use and the accept rate for edits cannot be seen by a hook.
+
+These numbers come from Claude Code's session files, a format Anthropic calls internal. They are approximate and have not been checked on a real machine yet: run once with `USAGE_DRY_RUN=1` and compare the tokens with `/cost`.
+
 ## What you need
 
 - **Python 3.9 or later.** Check with `python3 --version`. Nothing else to install.

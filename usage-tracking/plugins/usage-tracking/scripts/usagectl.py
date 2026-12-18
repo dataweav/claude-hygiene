@@ -20,6 +20,9 @@ def status(ctx, env):
                         if n else "not shown yet"),
         "last send: %s" % (json.dumps(last) if last else "none"),
         "dry-run file: %s" % ctx["dry_run_file"],
+        "session summary: %s" % ("on" if ctx["summary"] and ctx["mode"] != "off" else
+                                 "off (%s)" % (ctx["summary_reason"] if not ctx["summary"] else ctx["reason"])),
+        "local copy of summaries: %s" % ctx["local_file"],
     ]
     print("\n".join(lines))
 
