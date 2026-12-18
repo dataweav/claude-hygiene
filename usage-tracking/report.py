@@ -576,8 +576,10 @@ def signals(a, view="owner", me="", with_drop=True):
         if origin[s] == "company" and len(have) >= LOADED_MIN_PEOPLE and not users and (owner or me in have):
             out.append(_sig("loaded", "", s, len(have), "%s: loaded, not used" % s,
                 "%s is loaded for %s and nobody used it." % (s, plural(len(have), "person", "people")), "everyone",
-                "Does anyone need the %s skill? Nobody used it this week. If you do not need it, say so and we will "
-                "remove it. If you do, this lesson shows how skills work." % s, lesson="skills"))
+                "Does anyone need the %s skill? Nobody used it this week. If you do, tell me what you ask Claude when "
+                "you want it: Claude picks a skill by its description, so a skill nobody uses often needs a "
+                "description in the words people say. If you do not need it, say so and we will remove it. This "
+                "lesson shows how skills work." % s, lesson="skills"))
         if not owner and origin[s] == "personal" and users.get(me, 0) >= SHARE_MIN_USES:
             n = users[me]
             out.append(_sig("personal", me, s, n, "your skill %s is worth sharing" % s,
