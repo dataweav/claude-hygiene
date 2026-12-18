@@ -41,7 +41,7 @@ Start here. You need no team and no owner.
 1. Once a week, run `python3 hygiene_check.py --weekly --name <name> --weekly-dir <shared folder>`. Leave out `--weekly-dir` if you want the snapshot to stay on your machine.
 2. The report opens with "Your plan this week": your 3 gaps, each with a paste-in fix. Paste the fix into Claude to make it.
 3. Nobody marks anything done. Next week's run shows each of the 3 as "Closed", "Still open" or "Can't tell".
-4. To see your own use of Claude, run `python3 usage-tracking/report.py --events <file> --me <email>`. It shows only your rows and your signals, each with a next step.
+4. To see your own use of Claude, run `python3 usage-tracking/report.py --events <file> --me <email>`. It shows only your rows and your signals, each with a next step. `python3 usage-tracking/report.py --local` shows your own numbers from your own machine, with no PostHog access.
 
 The snapshot holds check results and your plan as check ids, with no file text and no settings values. It leaves your machine only if you save it to a shared folder.
 
@@ -60,7 +60,7 @@ Nothing sends nudges by itself yet. The owner or the person pastes them. The wor
 | | Each person sees | The owner sees | Nobody sees |
 |---|---|---|---|
 | Setup checks | Everything about their own setup | Team totals per area, the top 3 gaps and how many people have each | File text, paths, settings values, prompts |
-| Usage | Their own rows, signals and personal skill names | Shared-skill usage, Claude's own adoption numbers, personal skills as a count only | Prompts and what was typed |
+| Usage | Their own rows, signals, personal skill names and session numbers (tools, lines, commits, tokens) | Shared-skill usage, Claude's own adoption numbers, personal skills as a count only, session numbers as team totals and medians | Prompts, commands and paths |
 | Nudges | The one meant for them | The ready text to paste | Nothing is sent for you |
 
 Academy for owners:

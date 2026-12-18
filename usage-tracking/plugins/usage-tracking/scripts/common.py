@@ -7,14 +7,19 @@ import sys
 import uuid
 from datetime import datetime, timezone
 
-NOTICE_VERSION = 5
-VERSION = "0.2.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from summary_schema import (MODEL_RE, SUMMARY_VERSION, PARSE_ERRORS, PERMISSION_MODES, SUMMARY_COUNT_CAPS,  # noqa: F401,E402
+                            TOOL_RE, clean_model, cursor_prune, RUN_START_SLACK_MS, TOOL_COUNT_CAP, TOKEN_CAP, MODEL_KEYS, validate_summary, ts_ms, now_ms,
+                            read_cursor, read_session_cursor, cursor_update)
+
+NOTICE_VERSION = 6
+VERSION = "0.3.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
 # Paths come from __file__, never CLAUDE_PLUGIN_ROOT, so the scripts work from the plugin cache and from
 # ~/.claude/usage-tracking/bin/. In the copied layout the files below do not exist and the fallbacks apply.
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULTS = {"posthog_key": "phc_W59pgrb4dasXN3fIiFqPvF4nCSGLS4fH7MzYZEIemEt", "posthog_host": "https://us.i.posthog.com", "capture_path": "/i/v0/e/",
-            "dry_run": False, "identity": "email", "company_marketplaces": []}
-NAME_RE = re.compile(r"^[A-Za-z0-9_.:@/-]{1,100}$")
+            "dry_run": False, "identity": "email", "company_marketplaces": [], "session_summary": True}
+NAME_RE = re.compile(r"[A-Za-z0-9_.:@/-]{1,100}")
 MAX_FILE_BYTES = 1024 * 1024
 MAX_SKILLS = 500
 
@@ -29,13 +34,28 @@ ALLOWED_PROPS = {
     "subagent_used": COMMON_PROPS + ("subagent",),
     "mcp_tool_used": COMMON_PROPS + ("mcp_server", "mcp_tool", "mcp_server_source"),
     "session_ended": COMMON_PROPS + ("reason",),
+    "session_summary": COMMON_PROPS + (
+        "parse_version", "parse_ok", "parse_error", "span_s", "prompts", "assistant_turns", "tool_calls",
+        "tools", "subagent_calls", "plan_mode_uses", "permission_mode", "lines_added", "lines_removed",
+        "commits", "prs", "models", "subagent_tokens"),
 }
 
 
+
 def clean_name(s):
-    if isinstance(s, str) and NAME_RE.match(s):
+    if isinstance(s, str) and NAME_RE.fullmatch(s):
         return s
     return "invalid"
+
+
+def summary_on(cfg, env):
+    """USAGE_SUMMARY=0 or config session_summary false turns off the summary only."""
+    if env.get("USAGE_SUMMARY") == "0":
+        return False, "USAGE_SUMMARY=0"
+    v = cfg.get("session_summary")
+    if v is False or (isinstance(v, str) and v.strip().lower() in ("0", "false", "no", "off")):
+        return False, "config session_summary is false"
+    return True, "on"
 
 
 def load_json(path):
@@ -157,6 +177,8 @@ def resolve_config(env, cwd=None):
     else:
         mode, why = "send", "key configured"
     ctx["mode"], ctx["reason"] = mode, why
+    ctx["summary"], ctx["summary_reason"] = summary_on(cfg, env)
+    ctx["local_file"] = os.path.join(udir, "my-usage.jsonl")
     return ctx
 
 
@@ -234,7 +256,7 @@ def build_events(hi, ctx):
     if ev == "SessionStart":
         x = {"source": clean_name(hi.get("source"))}
         if hi.get("model") is not None:
-            x["model"] = clean_name(hi.get("model"))
+            x["model"] = clean_model(hi.get("model"))
         out.append(("session_started", x))
         idx = skills.skills_index(pdir, home, company)
         out.append(("skills_loaded", {
@@ -320,9 +342,20 @@ def notice_text(ctx):
     who = ("the email you gave at install (%s), unhashed" % em if ctx["identity"] == "email"
            else "a hash of the email you gave at install (%s)" % em)
     proj = ", project: %s" % ctx["project"] if ctx.get("project") else ""
+    if ctx.get("summary", True):
+        what = (
+            "the names of skills, subagents and MCP tools you use are sent to %s, identified by %s. "
+            "When a session ends, the plugin also reads that session's transcript on your machine to count "
+            "tool calls, lines changed, commits, PRs and tokens per model. It sends those counts and keeps "
+            "a copy for you in ~/.claude/usage-tracking/my-usage.jsonl. Never sent or stored: prompts, "
+            "text, commands, file contents, arguments, tool inputs, paths. Nothing is sent from this "
+            "session. Turn off only the counts: USAGE_SUMMARY=0. Opt out of everything: " % (dest, who))
+    else:
+        what = (
+            "the names of skills, subagents and MCP tools you use are sent to %s, identified by %s. "
+            "Never sent: prompts, file contents, arguments, tool inputs, paths. Nothing is sent from this "
+            "session. Opt out any time: " % (dest, who))
     return (
-        "Usage tracking is installed for you (team: %s%s). From your next session, the names of "
-        "skills, subagents and MCP tools you use are sent to %s, identified by %s. Never sent: "
-        "prompts, file contents, arguments, tool inputs, paths. Nothing is sent from this session. "
-        "Opt out any time: set USAGE_TRACKING=0, run /usage-tracking:usage-tracking off, or create "
-        "~/.claude/usage-tracking/off. Details: README.md" % (ctx["team"], proj, dest, who))
+        "Usage tracking is installed for you (team: %s%s). From your next session, %sset USAGE_TRACKING=0, "
+        "run /usage-tracking:usage-tracking off, or create ~/.claude/usage-tracking/off. "
+        "Details: README.md" % (ctx["team"], proj, what))

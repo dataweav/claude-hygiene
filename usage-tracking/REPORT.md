@@ -4,17 +4,22 @@ This turns the usage events in PostHog, and optionally Claude's own numbers, int
 to do this week, whether last week's top 3 got fixed, who used which skill, and a skills table. It shows names and
 counts only.
 
-**Status.** The report script was tested with sample files and a stubbed fetch. **It has not been tried against a
+**Status.** The report script was tested with sample files and a stubbed fetch. The session numbers were tested with made-up events only. **It has not been tried against a
 live PostHog project, and not against Anthropic's Analytics API.** Treat the first real run as a trial and compare
 it with what you see in PostHog.
 
 ## 0. Who sees what
 
-Two views, one script.
+Two views, one script. A third way in, `--local`, is the personal view from your own machine.
 
 - **Personal view, first.** `--me you@example.com` shows only that person's rows and signals, with their own
   skill names (including personal skills). It is for the person. They keep it or share it as they choose.
   It always works, even for one person.
+- **`--local`.** `python3 usage-tracking/report.py --local` reads only `~/.claude/usage-tracking/my-usage.jsonl`, the
+  file the plugin writes on your machine after each session ends, and shows the personal view for the person in it.
+  It needs no `--me`. The file belongs to one machine, so if it holds several ids (for example an anonymous id and
+  an email), they are all shown as one person, "you". If the file is not there
+  yet, it says so in one line. `--local-file FILE` reads another file. No PostHog access is needed.
 - **Owner view (the default).** It shows counts, shared skills and Claude's own numbers. Personal skills show only
   as a count per person ("Personal skill uses"), never by name, also in the tables, the signals and the
   "last week" lines. It needs at least 3 active people (`--team-min N` changes that; default 3). Below that it
@@ -58,7 +63,7 @@ counts as `unknown`. Dropped events are counted in the "could not be read" note 
 output, a cell that starts with `=`, `+`, `-` or `@` gets a `'` in front so a spreadsheet will not run it.
 
 Options: `--days N` (default 7), `--team NAME`, `--format md|csv` (default md), `--out FILE`, `--me EMAIL`,
-`--team-min N`. Give the events for at least 2 x `--days`, so the "last week" lines have data.
+`--team-min N`, `--local`, `--local-file FILE`, `--prices FILE`. Give the events for at least 2 x `--days`, so the "last week" lines have data.
 
 **Hashed identities.** If the plugin was installed with `--identity hashed_email`, the events hold a 32 character
 hash instead of an email. The script computes that hash for every email in the analytics file and for `--me`, and
@@ -90,7 +95,58 @@ from API keys (`api_actor`, no email) are skipped, the "$30 per active day" figu
 is on your plan. **None of this was checked against a live answer.** The script skips records it cannot read and
 says how many.
 
-## 3. What each signal means: what happened, next step
+## 3. Session numbers (from the plugin's `session_summary` event)
+
+When the events hold `session_summary` events, the report adds a numbers section. The plugin sends one summary at the
+end of a session: counts only (tools, lines, commits, tokens), never text. See `METRICS.md` for what each number is,
+how exact it is, and what a hook cannot see.
+
+**Your week in numbers (personal view).** Sessions, active days, prompts, time span of sessions, tool calls, tool calls
+per prompt, lines added and removed, commits, pull requests, plan mode uses, subagent calls, tokens, then your top tools,
+tokens by model, the share of each permission mode, and your own MCP servers and subagents. Every number has last
+week's value next to it ("n/a" when there was no data). A team median appears next to it only when 5 or more people
+have summaries, and no other person is named. With `--local`, sessions are counted by distinct session id, so a
+resumed session counts once. Permission mode shares appear in this view only.
+
+**Team numbers (owner view, 3 or more people with summaries).** Team totals, and the median per person only when 5 or more people have summaries (with 3 or 4 people a median
+would be one person's own number), sessions per
+weekday, active people per day, top tools, top MCP servers and subagent types, tokens by model, the estimated cost
+total with `--prices`, and the largest share of spend held by one person (a percent, no name; with fewer than 5 people it is rounded to
+the nearest 10 percent, and the check-in signal rounds the same way with exactly 3 people). There is no
+per-person table of these numbers. An MCP server or subagent type is named only if it comes from a plugin, project or
+managed source, or 2 or more people use it. The rest show as a count.
+
+**Tokens** are shown as input + output, and cache tokens separately. There is never one grand total.
+
+**Cost needs `--prices FILE`.** The file holds dollars per million tokens per model name prefix:
+
+```
+{"models": {"<model name prefix>": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}},
+ "as_of": "YYYY-MM-DD", "source": "where you got the prices"}
+```
+
+The longest matching prefix wins, so `claude-opus` prices `claude-opus-5-5`. A model with no price is listed as "no price given" and left out of the cost. If no model in a view has a price, the cost shows "n/a (no price given for these models)" and not $0.00. If any model the team used has no price, the spend shares use input and output tokens instead of cost, and the report says so in one line.
+No price is built into the script. `usage-tracking/examples/prices.example.json` has made-up placeholder numbers:
+replace them from Anthropic's pricing page. Cost is always worded "API list-price equivalent, not your bill (Team
+seats are a flat price)". Without `--prices` the report shows tokens only.
+
+**Checks on every summary.** The PostHog key is public, so the script checks each summary key by key, as the plugin
+builds it: whole numbers within a cap, tool names that match a pattern, model names that start with `claude-`, a
+known permission mode. One wrong value drops the whole event, and it is counted in the "could not be read" note. The report is more relaxed than the plugin on purpose (see "How the report checks events" in `METRICS.md`): a
+missing count is read as 0, keys that start with `$` are PostHog's own and are ignored, and `tools` and `models` may be JSON text. The same event twice (same
+`event_id`) counts once. A summary with `parse_ok` false is left out of every sum.
+
+**Coverage.** One line shows summaries divided by sessions started, for example "Coverage: 18 of 20 sessions started
+have a summary (90%)". A session that ends without a normal end sends no summary, and nothing catches up later. A session file over 50 MB sends no counts. If Claude Code changes its session file format, token numbers stop (the event says so) or no summary arrives, and this line shows it.
+
+**Commits and PRs** are counted from commands that ran, including chained forms such as `git add . && git commit`. A dry run is not counted.
+
+**Footer.** Whenever summaries are present, the report says these numbers come from Claude Code's session files,
+whose format Anthropic calls internal, that lines, commits, PRs, prompts, plan-mode uses and time span are
+approximate, that cost is an estimate, and that this is not yet checked on a real machine. Before rollout, run once
+with `USAGE_DRY_RUN=1` on a real machine and compare the tokens with `/cost`.
+
+## 4. What each signal means: what happened, next step
 
 Each signal prints **What happened** and **Next step**. The next step is a message ready to paste (to everyone,
 or to the person) and exactly one link or pointer: one Anthropic Academy lesson, a costs page, or "Can help: name".
@@ -104,6 +160,8 @@ The report shows the top 3 and says how many more there are.
 | Active but used no skill | Started Claude Code, used no skill. Owner view: a count. | Message to everyone. Lesson: "Creating your first skill" (4 min). Can help: a person who used a shared skill (never a hashed id; if there is no named person, the line is left out). |
 | Shared skill, one user | A company skill that only one person used, with at least 2 people active. A third-party skill counts only when at least 2 people have it loaded. | Message to that person: show it to the team, or move it to personal skills. Can help: that person. |
 | Loaded, never used | A company skill loaded for 2 or more people, used by nobody. | Message to everyone. Lesson: "Teach Claude your way of working using skills" (10 min). |
+| Plan mode never used (personal view only) | 5 or more sessions with summaries in the week and no plan mode call or plan permission mode. Approximate. | Message to the person. Pointer: https://code.claude.com/docs/en/permission-modes |
+| One person holds 40% or more of spend (owner view) | With 3 or more people with summaries, one person has 40% or more of the team's estimated spend (input + output tokens when there is no `--prices`). May name the person, worded as a check-in. | Message to that person about model choice and long sessions. Pointer: https://code.claude.com/docs/en/costs |
 | Personal skill worth sharing (personal view only) | One person used their own skill 5 or more times. | Message to the owner. Lesson: "Teach Claude your way of working using skills" (10 min). |
 
 "Loaded" counts come from all of each person's `skills_loaded` events in the last 30 days (each event lists the
@@ -112,6 +170,9 @@ project skills of one repo, so they are added together). Origin labels: `persona
 `third_party` = any other plugin, `unknown` = not found. Events from before version 0.2.0 have no label and show
 as `unknown`.
 
+Both new signals are part of the same top 3 and last-week check. The plan mode one is "Closed" when plan mode shows
+up this week. The spend one is "Closed" when the person is under 40% this week.
+
 **Last week's top 3.** The script works out the same signals for the week before, from the same files, takes
 that week's top 3, and shows each as **Closed**, **Still open** or **Can't tell** (for example, not enough data
 this week to say). If there is no data for the week before, it says so in one line. "Sessions dropped" is worked
@@ -119,7 +180,7 @@ out for last week too, so it can appear in last week's top 3. It simply does not
 for the week before that. Records in the analytics file without a date count in this week only, never in
 last week, and the report says so in a note.
 
-## 4. Three queries for PostHog's SQL editor
+## 5. Three queries for PostHog's SQL editor
 
 **Not tried against a live project.** If a column comes back empty, check the property names in PostHog first.
 

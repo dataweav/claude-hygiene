@@ -16,7 +16,7 @@ def h12(text):
 
 def common(**over):
     d = {"team": "platform", "project": "billing-api", "session_id": "sess-0001",
-         "identity_mode": "hashed:config_email", "plugin_version": "0.2.0", "os": OS, "remote": False,
+         "identity_mode": "hashed:config_email", "plugin_version": "0.3.0", "os": OS, "remote": False,
          "in_subagent": False, "$lib": "claude-usage-tracking", "$geoip_disable": True}
     d.update(over)
     return d
@@ -50,6 +50,20 @@ class Events(unittest.TestCase):
         self.assertEqual(ev[1]["properties"], common(
             skill_count=2, skills=skills, skill_names=["alpha", "beta"],
             skill_versions=["alpha@" + h12("A"), "beta@" + h12("B")]))
+
+    def test_model_goes_through_the_model_rule(self):
+        arn = "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-6"
+        for given, want in ((arn, "other"), ("Claude Opus", "other"), ("claude-opus-4-6", "claude-opus-4-6"),
+                            ("claude-opus-5-5[1m]", "claude-opus-5-5"),
+                            ("us.anthropic.claude-sonnet-5-5-v1:0", "claude-sonnet-5-5"),
+                            ("claude-opus-4-6\n", "other")):
+            f = fixture("session_start_startup")
+            f["model"] = given
+            if os.path.exists(self.sb.dry_file()):
+                os.remove(self.sb.dry_file())
+            self.sb.run("", stdin=json.dumps(f), USAGE_DRY_RUN="1")
+            self.assertEqual(self.sb.dry_events()[0]["properties"]["model"], want)
+            self.assertNotIn("123456789012", json.dumps(self.sb.dry_events()))
 
     def test_resume_and_compact(self):
         self.assertEqual([e["event"] for e in self.events("session_start_resume")],

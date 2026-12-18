@@ -1,1 +1,1 @@
-{"posthog_key": "phc_W59pgrb4dasXN3fIiFqPvF4nCSGLS4fH7MzYZEIemEt", "posthog_host": "https://us.i.posthog.com", "capture_path": "/i/v0/e/", "dry_run": false, "identity": "email", "company_marketplaces": []}
+{"posthog_key": "phc_W59pgrb4dasXN3fIiFqPvF4nCSGLS4fH7MzYZEIemEt", "posthog_host": "https://us.i.posthog.com", "capture_path": "/i/v0/e/", "dry_run": false, "identity": "email", "company_marketplaces": [], "session_summary": true}

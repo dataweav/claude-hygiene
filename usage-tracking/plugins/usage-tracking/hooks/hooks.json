@@ -1,5 +1,5 @@
 {
-  "description": "Usage tracking: skill, subagent and MCP tool names to PostHog. Names only.",
+  "description": "Usage tracking: skill, subagent and MCP tool names and per-session counts to PostHog. Never text or paths.",
   "hooks": {
     "SessionStart": [
       {

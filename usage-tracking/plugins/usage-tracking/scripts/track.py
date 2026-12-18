@@ -27,6 +27,16 @@ def _hand_off(payload, sync):
     p.stdin.close()
 
 
+def _job(hi, sid):
+    """What the child needs for SessionEnd. The transcript path is only handed over, never read here."""
+    def text(k, n=4096):
+        v = hi.get(k)
+        return v if isinstance(v, str) and len(v) <= n else None
+    return {"session_id": sid, "transcript_path": text("transcript_path"), "cwd": text("cwd"),
+            "reason": common_mod.clean_name(hi.get("reason")), "permission_mode": text("permission_mode", 40),
+            "agent_id": "agent_id" in hi, "agent_type": text("agent_type", 100)}
+
+
 def main():
     global common_mod
     import common as common_mod
@@ -38,7 +48,9 @@ def main():
     ctx = common_mod.resolve_config(env, hi.get("cwd") if isinstance(hi.get("cwd"), str) else None)
     if ctx["mode"] == "off":
         return
-    common_mod.resolve_tags(ctx)
+    ev = hi.get("hook_event_name")
+    if ev != "SessionEnd":  # SessionEnd has a 1 s budget: no git here, the child does the tags
+        common_mod.resolve_tags(ctx)
     sid = common_mod.clean_name(hi.get("session_id"))
     if hi.get("hook_event_name") == "SessionStart" and not common_mod.notice_current(common_mod.read_notice(ctx)):
         common_mod.write_notice(ctx, sid)
@@ -46,6 +58,13 @@ def main():
         sys.stdout.flush()
     if not common_mod.is_relevant(hi) or not _gate(ctx, sid):
         return
+    debug = env.get("USAGE_DEBUG") == "1"
+    if ev == "SessionEnd":
+        _hand_off({"debug": debug, "job": _job(hi, sid)}, env.get("USAGE_SYNC") == "1")
+        return
+    if ev == "SessionStart" and ctx["summary"]:
+        common_mod.cursor_prune(ctx)
+        common_mod.cursor_update(ctx, sid, run_start=common_mod.now_ms() - common_mod.RUN_START_SLACK_MS)
     common_mod.resolve_identity(ctx, env)
     built = common_mod.build_events(hi, ctx)
     if not built:
@@ -55,7 +74,7 @@ def main():
     payload = {"mode": ctx["mode"], "host": ctx["host"], "key": ctx["key"],
                "capture_path": ctx["capture_path"], "dry_run_file": ctx["dry_run_file"],
                "data_dir": ctx["data_dir"], "user_dir": ctx["user_dir"],
-               "debug": env.get("USAGE_DEBUG") == "1", "events": events}
+               "debug": debug, "events": events}
     _hand_off(payload, env.get("USAGE_SYNC") == "1")
 
 

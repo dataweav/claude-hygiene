@@ -27,7 +27,9 @@ class Notice(unittest.TestCase):
         for s in ("team: platform", "project: billing-api", "USAGE_TRACKING=0",
                   "/usage-tracking:usage-tracking off", sb.server.url, "the email you gave at install (canary.person@example.test), unhashed", "PostHog"):
             self.assertIn(s, text)
-        self.assertLess(len(text), 700)
+        self.assertLess(len(text), 1400)
+        for s in ("my-usage.jsonl", "USAGE_SUMMARY=0", "transcript", "Never sent or stored"):
+            self.assertIn(s, text)
         self.assertNotIn("in this repo", text)
         self.assertNotIn("Claude account", text)
         n = self.notice(sb)
