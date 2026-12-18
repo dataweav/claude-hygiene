@@ -27,6 +27,7 @@ The sources were read on 2026-12-17 and 18. They are Anthropic's pages and may c
 | Lines of code accepted | Productivity; API lines_of_code | Yes, new | `session_summary`: lines in edits that ran | Approximate. An edit that ran is not always an edit you kept |
 | Commits and pull requests by Claude Code | Productivity; API | Yes, new | `session_summary`: count of `git commit` and `gh pr create` commands that ran, including chained forms such as `git add . && git commit`. A dry run is not counted | Approximate |
 | Tokens per person and model | Value; API model_breakdown | Yes, new | `session_summary`: tokens per model | Exact as recorded in the session file, if the file is read correctly |
+| Cache hit rate | Not shown by Claude; `/usage` and `/cost` show cache tokens per session | Yes, new | The report divides cache reads by all input tokens from `session_summary` | Approximate, like the tokens it comes from |
 | Cost per person and model, top spenders, spend concentration | Value; API model_breakdown, spend CSV | Yes, new | The report multiplies tokens by a price file you give it (`--prices`) | Estimate. API list-price equivalent, not your bill (Team seats are a flat price) |
 | Session length, prompts per session | Not shown by Claude | Yes, new | `session_summary`: time span and prompt count | Approximate. Time span includes idle time, so it is not active time |
 | "How agentic" or automation leverage | Value, no definition given | Plain numbers only | Tool calls per prompt, subagent calls per session. No score | Approximate |

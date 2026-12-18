@@ -102,7 +102,7 @@ end of a session: counts only (tools, lines, commits, tokens), never text. See `
 how exact it is, and what a hook cannot see.
 
 **Your week in numbers (personal view).** Sessions, active days, prompts, time span of sessions, tool calls, tool calls
-per prompt, lines added and removed, commits, pull requests, plan mode uses, subagent calls, tokens, then your top tools,
+per prompt, lines added and removed, commits, pull requests, plan mode uses, subagent calls, tokens, cache hit rate, then your top tools,
 tokens by model, the share of each permission mode, and your own MCP servers and subagents. Every number has last
 week's value next to it ("n/a" when there was no data). A team median appears next to it only when 5 or more people
 have summaries, and no other person is named. With `--local`, sessions are counted by distinct session id, so a
@@ -161,6 +161,7 @@ The report shows the top 3 and says how many more there are.
 | Shared skill, one user | A company skill that only one person used, with at least 2 people active. A third-party skill counts only when at least 2 people have it loaded. | Message to that person: show it to the team, or move it to personal skills. Can help: that person. |
 | Loaded, never used | A company skill loaded for 2 or more people, used by nobody. | Message to everyone. Lesson: "Teach Claude your way of working using skills" (10 min). |
 | Plan mode never used (personal view only) | 5 or more sessions with summaries in the week and no plan mode call or plan permission mode. Approximate. | Message to the person. Pointer: https://code.claude.com/docs/en/permission-modes |
+| Skips permission checks | 2 or more sessions in the week that ended in bypass permissions mode. Approximate: the mode at the end of each session. Owner view: a count, no names. | Message: try auto mode, which runs everyday commands without asking and still stops risky ones, and add deny rules for what cannot be undone. Pointer: Anthropic, [Rethinking Claude Code best practices](https://claude.dev/blog/rethinking-claude-code-best-practices/) (2026-12-16). |
 | One person holds 40% or more of spend (owner view) | With 3 or more people with summaries, one person has 40% or more of the team's estimated spend (input + output tokens when there is no `--prices`). May name the person, worded as a check-in. | Message to that person about model choice and long sessions. Pointer: https://code.claude.com/docs/en/costs |
 | Personal skill worth sharing (personal view only) | One person used their own skill 5 or more times. | Message to the owner. Lesson: "Teach Claude your way of working using skills" (10 min). |
 
@@ -171,7 +172,15 @@ project skills of one repo, so they are added together). Origin labels: `persona
 as `unknown`.
 
 Both new signals are part of the same top 3 and last-week check. The plan mode one is "Closed" when plan mode shows
-up this week. The spend one is "Closed" when the person is under 40% this week.
+up this week. The spend one is "Closed" when the person is under 40% this week. The permission-check one is "Closed"
+when the person has sessions this week and fewer than 2 of them end in bypass permissions mode.
+
+**Cache hit rate** is cache reads divided by all input tokens (input + cache reads + cache writes). Anthropic's
+posts [What a task costs on Opus 5.5](https://claude.dev/blog/what-a-task-costs-on-opus-5-5/) and
+[Prompt caching is everything](https://claude.dev/blog/lessons-from-building-claude-code-prompt-caching-is-everything/)
+say cost follows turns, cache hits and output more than the token price, and that the hit rate is worth watching.
+A low rate often means long breaks inside a session (the cache expires) or switching models mid-session. It is
+approximate, like every token number here.
 
 **Last week's top 3.** The script works out the same signals for the week before, from the same files, takes
 that week's top 3, and shows each as **Closed**, **Still open** or **Can't tell** (for example, not enough data

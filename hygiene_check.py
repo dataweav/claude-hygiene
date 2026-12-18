@@ -2542,7 +2542,8 @@ def advisory_items(setup):
         "a-mcp-literal-secret": literal,
     }
     items = []
-    for item_id, title, source, prompt in ADVISORY_INFO:
+    hits.update(practice_hits(setup))
+    for item_id, title, source, prompt in ADVISORY_INFO + PRACTICE_INFO:
         if hits[item_id]:
             items.append(
                 {"id": item_id, "title": title, "found": hits[item_id], "prompt": prompt, "source": "%s (%s)" % (source, DOCS_LABEL)}
@@ -2550,8 +2551,343 @@ def advisory_items(setup):
     return items
 
 
+# ---------------------------------------------------------------------------
+# Also worth a look, from Anthropic's Dec 2026 post on Claude Code best practices. Not scored.
+# ---------------------------------------------------------------------------
+# Same rules as the items above: read only, never in the score, --json, --data or --evidence. Kept in their own
+# table so the list above stays as it is. Our notes on the post: references/claude-dev-blog/.
+
+_PRACTICES_POST = (
+    "Anthropic (Lydia Hallie), Rethinking Claude Code best practices, 2026-12-16, "
+    "https://claude.dev/blog/rethinking-claude-code-best-practices/"
+)
+_VERIFY_POST = (
+    "Anthropic, How the Claude Code team thinks about verification, 2026-11-16, "
+    "https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/"
+)
+CODEBASE_LINE_LIMIT = 3  # lines that describe folders in one file before it is listed
+PROCEDURE_STEP_LIMIT = 5  # numbered steps in a row in an instructions file before they are listed
+HOOK_SCRIPT_LIMIT = 200000  # bytes of a hook script that are read
+STOP_EVENTS = ("Stop", "SubagentStop")
+
+PRACTICE_INFO = (
+    (
+        "a-codebase-description",
+        "Instructions describe the code, such as the folder layout",
+        _PRACTICES_POST,
+        "Each file listed below spends lines on describing the code, such as what each folder holds. Claude reads "
+        "the code anyway, and such a description goes out of date. Remove those lines. Keep only what Claude "
+        "cannot see in the code, such as the exact command that runs the tests or a trap that cost us time "
+        "before." + _PLAN,
+    ),
+    (
+        "a-think-hard",
+        "Instructions ask Claude to think hard or be thorough",
+        _PRACTICES_POST,
+        "Each line listed below asks Claude to think hard, think step by step or be thorough. The effort level "
+        "sets that now (/effort), so the line adds nothing. Delete each line, or keep only the part that says "
+        "what matters for this project." + _PLAN,
+    ),
+    (
+        "a-procedure-in-instructions",
+        "An instructions file holds a step-by-step procedure",
+        _PRACTICES_POST,
+        "Each place listed below is a numbered procedure in an instructions file, which loads in every session. "
+        "Claude can pick the steps when it knows the goal. For each one, either replace it with one line that "
+        "says the goal, or, if it is a real procedure such as a release, move it into a skill in "
+        ".claude/skills/<name>/SKILL.md with a description that says when to use it, and leave one line that "
+        "points to the skill." + _PLAN,
+    ),
+    (
+        "a-broad-allow",
+        "An allow rule lets Claude run a command that is hard to undo",
+        _PRACTICES_POST,
+        "Each allow rule listed below matches more than it looks: Bash(git push *) also matches git push --force. "
+        "Remove each rule you no longer need (/permissions shows them), or narrow it to the exact command. Let "
+        "auto mode approve everyday commands instead, and add deny rules for what cannot be undone, such as "
+        "Bash(git * --hard*), Bash(git clean *) and Bash(gh pr merge *)." + _SECRET + _PLAN,
+    ),
+    (
+        "a-stop-hook-exit-one",
+        "A Stop hook exits with 1, so a failed check does not send Claude back",
+        _PRACTICES_POST,
+        "Each Stop hook listed below can exit with code 1 but never with 2. Claude Code reads exit 1 as a broken "
+        "hook, so Claude stops anyway. Only exit 2 sends Claude back to work, with what the hook wrote to stderr. "
+        "In each hook, exit 0 when the checks pass, write the failure to stderr and exit 2 when they fail, and give "
+        "up after a few tries so it cannot loop." + _SECRET + _PLAN,
+    ),
+    (
+        "a-no-verify-skill",
+        "No verify skill shows Claude how to run and check this project",
+        _PRACTICES_POST + "; " + _VERIFY_POST,
+        "The projects listed below have code but no skill named verify. Write .claude/skills/verify/SKILL.md that "
+        "says how to check a change by really running this project from a fresh clone, without a screen: how to "
+        "install, start it and load test data, then for each change try the changed part, try one thing that "
+        "should fail, and show the output. Ask me for any command you cannot find in the repo. If a plugin "
+        "already gives me such a skill, tell me and change nothing." + _PLAN,
+    ),
+    (
+        "a-no-review-md",
+        "No REVIEW.md tells a reviewer what matters in this repo",
+        _PRACTICES_POST + "; " + _VERIFY_POST,
+        "The projects listed below have code but no REVIEW.md. Claude's code review reads it from the default "
+        "branch, so a pull request cannot change its own rules. Draft a short REVIEW.md at the repository root "
+        "for me to edit: what counts as an important finding here, that every finding needs a file and a line as "
+        "evidence, what to skip (such as lockfiles and generated code), and at most five small nits per review. "
+        "Ask me what has gone wrong in past changes before you write it." + _PLAN,
+    ),
+)
+PRACTICE_IDS = tuple(item[0] for item in PRACTICE_INFO)
+
+_TREE = re.compile(r"[├└]──|^\s*│")
+_FOLDER_LINE = re.compile(
+    r"""(?x)
+      ^\s*(?:[-*+]\s+|\|\s*)?`?\.?/?[\w.@-]+(?:/[\w.@-]+)*/`?\s*(?:[-:|]|\u2013|\u2014)\s+\S
+    | ^\s*(?:[-*+]\s+)?`?[\w./@-]+`?\s+(?:directory|folder)\s*(?:[-:]|\u2013|\u2014)\s+\S
+    | \b(?:the\s+)?`?[\w./@-]+`?\s+(?:directory|folder)\s+(?:contains|holds|has|is\s+where|stores)\b
+    """
+)
+_LAYOUT_HEADING = re.compile(
+    r"^\s*#{1,6}\s*(?:project\s+|repo(?:sitory)?\s+|code(?:base)?\s+|folder\s+|directory\s+|file\s+)?"
+    r"(?:structure|layout|map|tree)\s*$",
+    re.IGNORECASE,
+)
+_THINK_HARD = re.compile(
+    r"\b(?:think\s+(?:really\s+|very\s+)?(?:hard|harder|deeply|carefully)|ultrathink|megathink"
+    r"|think\s+step[- ]by[- ]step|be\s+(?:very\s+|extra\s+)?thorough)\b",
+    re.IGNORECASE,
+)
+_NUMBERED_STEP = re.compile(r"^\s{0,3}\d{1,2}[.)]\s+\S")
+# Commands that act outside the machine or cannot be undone. A rule whose fixed start is any of these, or a
+# shorter start that covers one (Bash(git *) covers git push), is listed.
+RISKY_COMMANDS = (
+    "git push", "git reset", "git clean", "git checkout --", "git restore", "git stash drop", "git branch -D",
+    "gh pr merge", "gh api", "gh repo delete", "gh release", "rm", "sudo", "curl", "wget", "ssh", "scp",
+    "rsync", "npm publish", "pnpm publish", "yarn publish", "twine upload", "cargo publish", "docker push",
+    "kubectl", "terraform", "aws", "gcloud", "psql", "mysql", "dropdb",
+)
+_SHELL_RULE = re.compile(r"^Bash\((.*)\)$", re.DOTALL)
+_EXIT_ONE = re.compile(r"(?:\bexit|\bsys\.exit|process\.exit)\s*\(?\s*1\b")
+_EXIT_TWO = re.compile(r"(?:\bexit|\bsys\.exit|process\.exit)\s*\(?\s*2\b")
+_SCRIPT_WORD = re.compile(r"""["']?([^\s"';|&]+\.(?:sh|bash|py|js|mjs|ts|rb))["']?""")
+
+
+def _instruction_files(setup):
+    """(path, text) for each loaded instructions file, once each. Imports and skills are left out."""
+    return [(entry["path"], entry.get("text") or read_text(entry["path"])) for entry in _loaded_files(setup)]
+
+
+def _with_fences(text):
+    """(line number, line, inside a fence) for every line."""
+    fence = None
+    for number, line in enumerate(text.splitlines(), 1):
+        mark = line.lstrip()[:3]
+        if mark in ("```", "~~~"):
+            fence = None if fence == mark else (fence or mark)
+            yield number, line, True
+            continue
+        yield number, line, fence is not None
+
+
+def _codebase_problems(setup):
+    found = []
+    for path, text in _instruction_files(setup):
+        hits, heading = [], None
+        for number, line, fenced in _with_fences(text):
+            if _TREE.search(line):
+                hits.append((number, line))
+            elif not fenced and _LAYOUT_HEADING.match(line):
+                heading = heading or (number, line)
+            elif not fenced and _FOLDER_LINE.search(line):
+                hits.append((number, line))
+        if len(hits) >= CODEBASE_LINE_LIMIT or (heading and hits):
+            first = heading or hits[0]
+            found.append(
+                "%s: %d lines describe folders, from line %d: %s" % (path, len(hits), first[0], _quote(first[1], 80))
+            )
+    return found
+
+
+def _think_hard_lines(setup):
+    texts = _instruction_files(setup)
+    seen = {path for path, _ in texts}
+    skills = list(setup["user"]["skills"])
+    for project in setup["projects"]:
+        skills += project["skills"]
+    for skill in skills:
+        if skill["path"] not in seen:
+            seen.add(skill["path"])
+            texts.append((skill["path"], read_text(skill["path"])))
+    found = []
+    for path, text in texts:
+        for number, line, fenced in _with_fences(text):
+            if not fenced and _THINK_HARD.search(line):
+                found.append("%s, line %d: %s" % (path, number, _quote(line)))
+    return found
+
+
+def _procedure_runs(setup):
+    found = []
+    for path, text in _instruction_files(setup):
+        heading, run, run_heading = None, [], None
+
+        def close():
+            if len(run) >= PROCEDURE_STEP_LIMIT:
+                under = " under %s" % _quote(run_heading, 60) if run_heading else ""
+                found.append("%s, lines %d to %d: %d numbered steps%s" % (path, run[0], run[-1], len(run), under))
+
+        for number, line, fenced in _with_fences(text):
+            if fenced:
+                continue
+            if line.lstrip().startswith("#"):
+                close()
+                run, heading = [], line.strip()
+            elif _NUMBERED_STEP.match(line):
+                if not run:
+                    run_heading = heading
+                run.append(number)
+            elif line.strip() and not line.startswith((" ", "\t")) and not line.lstrip().startswith(("-", "*", "+")):
+                close()
+                run = []
+        close()
+    return found
+
+
+def _risky_covered(rule):
+    """The risky commands an allow rule covers, or [] when it covers none. Rules with no * are exact."""
+    match = _SHELL_RULE.match(rule.strip())
+    if not match:
+        return []
+    pattern = match.group(1).replace(":*", " *")
+    if "*" not in pattern:
+        return []
+    head = " ".join(pattern.split("*", 1)[0].split())
+    if not head:
+        return []  # the tool alone, or (*): check 6 of the scored checks covers it
+    covered = []
+    for command in RISKY_COMMANDS:
+        if command == head or command.startswith(head + " ") or head.startswith(command + " "):
+            covered.append(command)
+        elif command.startswith(head) and " " not in head and len(head) >= 2 and pattern.split("*", 1)[0] == head:
+            covered.append(command)  # Bash(gi*) or Bash(git*): the start runs straight into the *
+    return covered
+
+
+def _broad_allow_rules(setup):
+    found = []
+    for settings in _settings_files(setup):
+        allow = _permissions(settings).get("allow") if settings.get("data") else None
+        if not isinstance(allow, list):
+            continue
+        for rule in allow:
+            if not isinstance(rule, str):
+                continue
+            covered = _risky_covered(rule)
+            if covered:
+                more = " and %d more" % (len(covered) - 3) if len(covered) > 3 else ""
+                found.append(
+                    "%s in %s also allows %s%s" % (_quote(rule, 80), settings["path"], ", ".join(covered[:3]), more)
+                )
+    return found
+
+
+def _hook_commands(settings, events):
+    """(event, command text) for each command hook under the given events."""
+    hooks = (settings.get("data") or {}).get("hooks")
+    out = []
+    if not isinstance(hooks, dict):
+        return out
+    for event in events:
+        for entry in hooks.get(event) or []:
+            inner = entry.get("hooks") if isinstance(entry, dict) else None
+            for hook in inner if isinstance(inner, list) else []:
+                if not isinstance(hook, dict) or hook.get("type", "command") != "command":
+                    continue
+                parts = [hook.get("command")]
+                args = hook.get("args")
+                if isinstance(args, list):
+                    parts += args
+                text = " ".join(part for part in parts if isinstance(part, str))
+                if text:
+                    out.append((event, text))
+    return out
+
+
+def _hook_script_paths(text, folder, home):
+    """Script files a hook command names, with ${CLAUDE_PROJECT_DIR} and ~ filled in. Only files that exist."""
+    paths = []
+    for word in _SCRIPT_WORD.findall(text):
+        word = word.replace("${CLAUDE_PROJECT_DIR}", str(folder)).replace("$CLAUDE_PROJECT_DIR", str(folder))
+        if word.startswith("~/"):
+            word = str(home) + word[1:]
+        if "$" in word:
+            continue
+        path = Path(word) if os.path.isabs(word) else Path(folder) / word
+        if _is_file(path):
+            paths.append(path)
+    return paths
+
+
+def _stop_hook_problems(setup):
+    home = Path(setup["home"])
+    places = [(setup["user"]["settings"], home)]
+    for project in setup["projects"]:
+        places += [(settings, Path(project["folder"])) for settings in project["settings"]]
+    found, seen = [], set()
+    for settings, folder in places:
+        if not settings.get("data"):
+            continue
+        for event, command in _hook_commands(settings, STOP_EVENTS):
+            key = (settings["path"], command)
+            if key in seen:
+                continue
+            seen.add(key)
+            body, where = command, "its command"
+            for path in _hook_script_paths(command, folder, home):
+                try:
+                    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                        body += "\n" + handle.read(HOOK_SCRIPT_LIMIT)
+                    where = str(path)
+                except OSError:
+                    continue
+            if _EXIT_ONE.search(body) and not _EXIT_TWO.search(body):
+                found.append("a %s hook in %s: %s exits 1 and never 2" % (event, settings["path"], where))
+    return found
+
+
+def _has_verify_skill(setup, project):
+    return any("verify" in skill["name"].lower() for skill in setup["user"]["skills"] + project["skills"])
+
+
+def _has_review_md(project):
+    folder = Path(project["folder"])
+    places = {folder, repository_root(folder)}
+    return any(_is_file(place / sub / "REVIEW.md") for place in places for sub in ("", ".claude", ".github"))
+
+
+def practice_hits(setup):
+    """{id: found lines} for every item in PRACTICE_INFO."""
+    code = [project for project in setup["projects"] if project["has_code"]]
+    return {
+        "a-codebase-description": _codebase_problems(setup),
+        "a-think-hard": _think_hard_lines(setup),
+        "a-procedure-in-instructions": _procedure_runs(setup),
+        "a-broad-allow": _broad_allow_rules(setup),
+        "a-stop-hook-exit-one": _stop_hook_problems(setup),
+        "a-no-verify-skill": [
+            "%s: no skill with verify in its name in %s or the user's skills"
+            % (p["folder"], Path(p["folder"]) / ".claude" / "skills")
+            for p in code
+            if not _has_verify_skill(setup, p)
+        ],
+        "a-no-review-md": [
+            "%s: no REVIEW.md in the folder or at the repository root" % p["folder"] for p in code if not _has_review_md(p)
+        ],
+    }
+
+
 def _advisory_title(item_id):
-    for known, title, _source, _prompt in ADVISORY_INFO:
+    for known, title, _source, _prompt in ADVISORY_INFO + PRACTICE_INFO:
         if known == item_id:
             return title
     return None
@@ -2628,7 +2964,7 @@ def plan_closure(last_plan, results, advisory):
     for plan_id in last_plan:
         if plan_id in outcomes:
             word = {"passed": "Closed", "failed": "Still open"}.get(outcomes[plan_id], "Can't tell")
-        elif plan_id in ADVISORY_IDS:
+        elif plan_id in ADVISORY_IDS + PRACTICE_IDS:
             word = "Still open" if plan_id in open_now else "Closed"
         else:
             word = "Can't tell"
