@@ -2316,6 +2316,15 @@ _MCP_NOTE = " Never print the value."
 _SKILL_DOC = "Anthropic, Extend Claude with skills, https://code.claude.com/docs/en/skills"
 _AGENT_DOC = "Anthropic, Create custom subagents, https://code.claude.com/docs/en/sub-agents"
 _MCP_DOC = "Anthropic, Connect Claude Code to tools via MCP, https://code.claude.com/docs/en/mcp"
+_CONTEXT_POST = (
+    "Anthropic, The new rules of context engineering for Claude 5 generation models, 2026-07-24, "
+    "https://claude.dev/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models/"
+)
+_PROMPTING_DOC = (
+    "Anthropic, Prompting best practices, "
+    "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
+)
+SHOUT_LIMIT = 5  # all-caps rule words in one file before it is listed
 
 # (id, title, source, paste-in prompt), in the order they are shown.
 ADVISORY_INFO = (
@@ -2364,6 +2373,25 @@ ADVISORY_INFO = (
         "Each server and key listed below holds a plain value that looks like a secret. For each one, move the "
         "value into an environment variable and write ${VAR} in .mcp.json in its place. Tell me the variable "
         "names to set." + _MCP_NOTE + _PLAN,
+    ),
+    (
+        "a-shouting",
+        "Instructions use many all-caps rules (MUST, NEVER, CRITICAL)",
+        _PROMPTING_DOC + "; " + _CONTEXT_POST,
+        "Each file listed below uses many all-caps rule words such as MUST, NEVER or CRITICAL. Newer Claude "
+        "models follow instructions closely, so shouted rules make Claude overdo them and clash with other "
+        "guidance. In each file, rewrite those lines as plain instructions, and add the reason in a few words "
+        "where it is missing. Keep every rule and what it means. Keep firm wording only for real limits, such "
+        "as never touching production data." + _PLAN,
+    ),
+    (
+        "a-overprompt",
+        "Instructions push a tool or a re-check on every task",
+        _PROMPTING_DOC + "; " + _CONTEXT_POST,
+        "Each line listed below tells Claude to reach for a tool or to re-check its own work every time. For "
+        "the newest models Anthropic says such lines cause overuse and extra cost, and that Claude Opus 5 already "
+        "checks its own work well. For each line, delete it or narrow it to when it applies, such as \"Use the "
+        "X tool when you need Y\". Keep any line that names this project's own test, lint or build command." + _PLAN,
     ),
 )
 ADVISORY_IDS = tuple(item[0] for item in ADVISORY_INFO)
@@ -2528,11 +2556,70 @@ def _mcp_problems(setup):
     return invalid, literal
 
 
+_SHOUT = re.compile(r"(?<![A-Za-z])(?:MUST(?: NOT)?|NEVER|ALWAYS|CRITICAL|IMPORTANT|REQUIRED|DO NOT|DON'T)(?![A-Za-z])")
+_OVERPROMPT = re.compile(
+    r"\bif (?:you are |you're )?(?:ever )?in doubt,? (?:always )?(?:use|call|run)\b"
+    r"|\bdefault to using\b"
+    r"|\bdouble[- ]check (?:your|the|all) (?:own )?(?:work|answers?|outputs?|code|changes)\b"
+    r"|\bre-?verify (?:your|the|everything)\b"
+    r"|\buse (?:a|another) (?:sub-?agent|agent|reviewer) to (?:verify|double[- ]check|check) your\b",
+    re.IGNORECASE,
+)
+
+
+def _prose_with_numbers(text):
+    """(line number, line) for every line outside ``` and ~~~ fences."""
+    fence = None
+    for number, line in enumerate(text.splitlines(), 1):
+        mark = line.lstrip()[:3]
+        if mark in ("```", "~~~"):
+            fence = None if fence == mark else (fence or mark)
+            continue
+        if fence is None:
+            yield number, line
+
+
+def _instruction_texts(setup):
+    """(path, text, quotable) for each loaded instructions file and each SKILL.md, once each.
+
+    Imported files are left out: an import can point at any file, so its lines are never quoted.
+    """
+    texts, seen = [], set()
+    for entry in _loaded_files(setup):
+        if entry["path"] not in seen:
+            seen.add(entry["path"])
+            texts.append((entry["path"], entry.get("text") or read_text(entry["path"]), True))
+    skills = list(setup["user"]["skills"])
+    for project in setup["projects"]:
+        skills += project["skills"]
+    for skill in skills:
+        if skill["path"] not in seen:
+            seen.add(skill["path"])
+            texts.append((skill["path"], read_text(skill["path"]), True))
+    return texts
+
+
+def _prompting_problems(setup):
+    shouting, overprompt = [], []
+    for path, text, _quotable in _instruction_texts(setup):
+        words, lines = [], []
+        for number, line in _prose_with_numbers(text):
+            words += _SHOUT.findall(line)
+            if _OVERPROMPT.search(line):
+                lines.append("%s, line %d: %s" % (path, number, _quote(line)))
+        if len(words) >= SHOUT_LIMIT:
+            common = sorted(set(words), key=lambda word: (-words.count(word), word))[:3]
+            shouting.append("%s: %d all-caps rule words, such as %s" % (path, len(words), ", ".join(common)))
+        overprompt += lines
+    return shouting, overprompt
+
+
 def advisory_items(setup):
     """The advisory findings as dicts (id, title, found, prompt, source), in a fixed order. Only ids with a hit."""
     long_lines, long_text = _skill_problems(setup)
     frontmatter, dups = _agent_problems(setup)
     invalid, literal = _mcp_problems(setup)
+    shouting, overprompt = _prompting_problems(setup)
     hits = {
         "a-skill-long": long_lines,
         "a-skill-desc-long": long_text,
@@ -2540,6 +2627,8 @@ def advisory_items(setup):
         "a-agent-dup-name": dups,
         "a-mcp-invalid": invalid,
         "a-mcp-literal-secret": literal,
+        "a-shouting": shouting,
+        "a-overprompt": overprompt,
     }
     items = []
     for item_id, title, source, prompt in ADVISORY_INFO:
