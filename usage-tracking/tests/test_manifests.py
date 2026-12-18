@@ -14,6 +14,11 @@ def load(*p):
         return json.load(f)
 
 
+def common_version():
+    import common
+    return common.VERSION
+
+
 class Manifests(unittest.TestCase):
     def test_parse(self):
         for p in ("plugins/usage-tracking/.claude-plugin/plugin.json", "plugins/usage-tracking/hooks/hooks.json",
@@ -37,6 +42,13 @@ class Manifests(unittest.TestCase):
         self.assertEqual(common.VERSION, load("plugins", "usage-tracking", ".claude-plugin", "plugin.json")["version"])
         self.assertEqual(common.DEFAULTS, load("plugins", "usage-tracking", "config", "defaults.json"))
 
+    def test_version_and_notice_for_the_session_summary(self):
+        self.assertEqual(load("plugins", "usage-tracking", ".claude-plugin", "plugin.json")["version"], "0.3.0")
+        self.assertEqual(common_version(), "0.3.0")
+        import common
+        self.assertEqual(common.NOTICE_VERSION, 6)
+        self.assertIs(load("plugins", "usage-tracking", "config", "defaults.json")["session_summary"], True)
+
     def test_hooks(self):
         h = load("plugins", "usage-tracking", "hooks", "hooks.json")
         self.assertIn("hooks", h)
@@ -48,7 +60,8 @@ class Manifests(unittest.TestCase):
                     self.assertEqual(cmd["command"], "sh")
                     self.assertEqual(cmd["args"], ["${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh"])
                     self.assertEqual(bool(cmd.get("async")), ev in ("UserPromptExpansion", "PreToolUse"), ev)
-        self.assertEqual(hooks["SessionEnd"][0]["hooks"][0]["timeout"], 1)
+        self.assertEqual(hooks["SessionEnd"][0]["hooks"][0]["timeout"], 1)  # the parent does no git and no file read
+        self.assertFalse(hooks["SessionEnd"][0]["hooks"][0].get("async"))
         rx = re.compile(hooks["PreToolUse"][0]["matcher"])
         for ok in ("Skill", "Agent", "Task", "mcp__a__b"):
             self.assertTrue(rx.search(ok), ok)

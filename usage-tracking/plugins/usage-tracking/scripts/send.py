@@ -29,18 +29,22 @@ def host_allowed(host):
         return False
 
 
-def _dry_run(payload):
-    path = payload["dry_run_file"]
+def append_events(path, events, max_bytes=MAX_LOG_BYTES):
+    """Append events as JSON lines (mode 0600). Past max_bytes the file moves to <path>.1 first."""
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        if os.path.exists(path) and os.path.getsize(path) > MAX_LOG_BYTES:
+        if os.path.exists(path) and os.path.getsize(path) > max_bytes:
             os.replace(path, path + ".1")
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         with os.fdopen(fd, "a") as f:
-            for e in payload["events"]:
+            for e in events:
                 f.write(json.dumps(e, separators=(",", ":")) + "\n")
     except Exception:
         pass
+
+
+def _dry_run(payload):
+    append_events(payload["dry_run_file"], payload["events"])
 
 
 def _post(url, body, loopback):
@@ -65,6 +69,9 @@ def _debug(payload, line):
 
 
 def send_payload(payload):
+    if "job" in payload:  # SessionEnd: the child does tags, identity, session_ended and the summary
+        import summary
+        return summary.run_job(payload)
     if payload.get("mode") == "dry_run":
         return _dry_run(payload)
     if payload.get("mode") != "send":
@@ -100,6 +107,8 @@ def main():
         signal.signal(signal.SIGALRM, lambda *a: os._exit(0))
         signal.alarm(5)
         payload = json.loads(sys.stdin.read())
+        if "job" in payload:
+            signal.alarm(30)  # a session summary reads a file first
         send_payload(payload)
     except BaseException:
         pass

@@ -4,6 +4,6 @@
   "owner": { "name": "TEAM NAME" },
   "plugins": [
     { "name": "usage-tracking", "source": "./plugins/usage-tracking",
-      "description": "Sends skill, subagent and MCP tool names to PostHog. Names only." }
+      "description": "Sends skill, subagent and MCP tool names and per-session counts to PostHog. Never text or paths." }
   ]
 }

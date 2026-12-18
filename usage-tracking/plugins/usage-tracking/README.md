@@ -2,9 +2,13 @@
 
 > **Tracking notice.** Once installed, this plugin sends the **names** of the skills, subagents and MCP tools
 > you use to PostHog, tagged with a team name, the project name and **the email you give at install, unhashed** (as the user ID). Events go to
-> **PostHog US** (`us.i.posthog.com`). It never sends prompts, file contents, arguments, tool inputs or paths. Your first session after install shows this
-> notice and sends nothing. Opt out any time: set `USAGE_TRACKING=0` in your shell, or run
-> `/usage-tracking:usage-tracking off`. Details below.
+> **PostHog US** (`us.i.posthog.com`).
+> **New in 0.3.0:** at the end of a session the plugin reads that session's transcript on your machine to count
+> tool calls, lines changed, commits, PRs and tokens per model. It sends those counts and keeps a copy for you in
+> `~/.claude/usage-tracking/my-usage.jsonl`. It never sends or stores the text, commands or paths.
+> It never sends prompts, file contents, arguments, tool inputs or paths. Your first session after install or
+> after an update shows this notice and sends nothing. Turn off only the counts: `USAGE_SUMMARY=0`. Opt out of
+> everything: set `USAGE_TRACKING=0` in your shell, or run `/usage-tracking:usage-tracking off`. Details below.
 
 It is standalone: nothing goes into any skills repo, no skill is changed, and no per-repo files are needed.
 It runs in every folder you open.
@@ -81,6 +85,7 @@ One small event per use. Every event also carries: `team`, `project`, `session_i
 | `subagent_used` | Claude starts a subagent | `subagent` |
 | `mcp_tool_used` | Claude calls an MCP tool | `mcp_server`, `mcp_tool`, `mcp_server_source` |
 | `session_ended` | session ends | `reason` |
+| `session_summary` | session ends (see below) | `parse_version`, `parse_ok`, `parse_error`, `span_s` (first to last time in the part, idle time included), `prompts`, `assistant_turns`, `tool_calls`, `tools` (count per tool name; MCP tools count as `mcp`), `subagent_calls`, `plan_mode_uses`, `permission_mode`, `lines_added`, `lines_removed`, `commits`, `prs`, `models` (input, output, cache read and cache write tokens per model, at most 5), `subagent_tokens` |
 
 Skills are only read (name and a content hash); the plugin never writes to any skill folder.
 
@@ -89,16 +94,29 @@ Skills are only read (name and a content hash); the plugin never writes to any s
 (any other plugin) or `unknown` (the skill was not found). The `source` property is unchanged. To read the
 data as a weekly report, see [`REPORT.md`](../../REPORT.md).
 
+### The session summary
+
+When a session ends, a background process reads that session's transcript file on your machine and counts.
+Only numbers and checked names leave it. Tool names must look like `Read` or `Edit`; anything else counts as
+`other`. Model names must look like `claude-...`; anything else is `other`. A commit or PR counts only when its
+command ran without an error; the command itself is looked at on your machine and never kept. Only the part of
+the session since it started (and since the last summary) is counted, so nothing is counted twice.
+The same line is added to `~/.claude/usage-tracking/my-usage.jsonl` (mode 0600, rotated at 2 MB) so you can see
+your own numbers with no PostHog access. It is not written when tracking is off.
+
+Turn off only the summary: set `USAGE_SUMMARY=0`, or `"session_summary": false` in `~/.claude/usage-tracking/config.json`.
+`session_ended` and the name events are still sent. Every other opt-out turns everything off.
+
 ## What is never sent
 
 Prompts, command arguments, file contents, tool inputs or outputs (other than the skill and subagent name),
-transcripts, working directory or any path, and, only if you choose `--identity hashed_email`, the raw email address (the default `email` identity does send it). Every name
+the transcript itself (it is read on your machine and only counts are sent), the text of any command, working directory or any path, and, only if you choose `--identity hashed_email`, the raw email address (the default `email` identity does send it). Every name
 is checked against a strict pattern; anything else is sent as `invalid`.
 
 ## Who sees it
 
 Whoever has access to the PostHog US project the key belongs to. They can see the email you gave at install next to the
-skill, subagent and MCP tool names you use.
+skill, subagent and MCP tool names you use, and, per session, the counts above (tool calls, lines, commits, PRs, tokens). It cannot be used to read what you wrote. Your own copy is in `my-usage.jsonl`.
 
 ## Tags
 
@@ -129,7 +147,7 @@ To opt out of the email entirely, set `USAGE_TRACKING=0` (see Opt out), or set `
 ## Check it
 
 - `/usage-tracking:usage-tracking status` shows mode and why, team, project, host, whether a key is set (never
-  the key), notice state and the last send result (on the hooks route:
+  the key), notice state, whether the session summary is on and where your local copy is, and the last send result (on the hooks route:
   `python3 ~/.claude/usage-tracking/bin/usagectl.py status`).
 - Dry run: `--dry-run` at install, or `USAGE_DRY_RUN=1`, writes events to `events.jsonl` (in
   `~/.claude/usage-tracking/`, or the plugin data folder; `USAGE_DRY_RUN_FILE` overrides).
@@ -141,3 +159,12 @@ To opt out of the email entirely, set `USAGE_TRACKING=0` (see Opt out), or set `
 - Cloud sessions do not load user-scope plugins from your machine, so they are not tracked.
 - Windows is not supported (the launcher is POSIX `sh`). Machines without `python3` are silently skipped.
 - Events can be lost: there is no retry or queue.
+- The transcript format is internal to Claude Code and may change. If the token data goes missing, the summary
+  says `parse_ok: false` (`parse_error: bad_lines`) and sends no counts. If the timestamp is renamed, no summary
+  is sent at all, and the report's coverage line shows it. A session that ends without a `SessionEnd` (a crash,
+  a closed terminal) sends no summary.
+- A session file over 50 MB sends no counts for that session from then on (`parse_error: too_big`).
+- The numbers are approximate: lines, commits, PRs, prompts, plan-mode uses and time span are counted from the
+  file, not from Claude's own totals. Cost is not sent; a report can estimate it from tokens.
+- Not yet checked on a real machine. Before relying on it, run once with `USAGE_DRY_RUN=1` and compare the
+  tokens in `events.jsonl` with `/cost`.
