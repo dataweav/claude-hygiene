@@ -2580,7 +2580,7 @@ def _prose_with_numbers(text):
 
 
 def _instruction_texts(setup):
-    """(path, text, quotable) for each loaded instructions file and each SKILL.md, once each.
+    """(path, text) for each loaded instructions file and each SKILL.md, once each.
 
     Imported files are left out: an import can point at any file, so its lines are never quoted.
     """
@@ -2588,20 +2588,20 @@ def _instruction_texts(setup):
     for entry in _loaded_files(setup):
         if entry["path"] not in seen:
             seen.add(entry["path"])
-            texts.append((entry["path"], entry.get("text") or read_text(entry["path"]), True))
+            texts.append((entry["path"], entry.get("text") or read_text(entry["path"])))
     skills = list(setup["user"]["skills"])
     for project in setup["projects"]:
         skills += project["skills"]
     for skill in skills:
         if skill["path"] not in seen:
             seen.add(skill["path"])
-            texts.append((skill["path"], read_text(skill["path"]), True))
+            texts.append((skill["path"], read_text(skill["path"])))
     return texts
 
 
 def _prompting_problems(setup):
     shouting, overprompt = [], []
-    for path, text, _quotable in _instruction_texts(setup):
+    for path, text in _instruction_texts(setup):
         words, lines = [], []
         for number, line in _prose_with_numbers(text):
             words += _SHOUT.findall(line)
