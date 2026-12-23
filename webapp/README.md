@@ -43,6 +43,10 @@ Each skill in a report has one of these kinds:
 | Third-party plugin | A skill from an installed plugin |
 | Built in or other | Part of Claude Code, or not found on the machine |
 
+## Guides
+
+`/guides` holds step by step guides for people who do not write code. They open without an account and show no data. The text is in `hygieneweb/guides.py`. The prompts come from the files in `rolepack/`, so there is one copy of each.
+
 ## Libraries
 
 The pages use Tabler (layout), Chart.js (charts) and sortable-tablesort (tables). The files are in `hygieneweb/static/`, with their licenses in `LICENSES.txt`, so the browser loads nothing from another site.

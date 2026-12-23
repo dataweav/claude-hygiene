@@ -78,16 +78,18 @@ def page(title, body, me=None, csrf="", flash="", active=""):
             links.append(("/org", "All teams"))
         elif me["role"] == "manager" and me["team"]:
             links.append(("/team/" + me["team"], "My team"))
-        links += [("/me", "My usage"), ("/setup", "Set up")]
+        links += [("/me", "My usage"), ("/setup", "Set up"), ("/guides", "Guides")]
         if me["role"] in ("admin", "manager"):
             links.append(("/people", "People"))
+    elif active == "/guides":
+        links = [("/guides", "Guides"), ("/login", "Sign in")]
     items = j(*[t('<li class="nav-item{}"><a class="nav-link" href="{}"{}>{}</a></li>', " active" if u == active
                   else "", u, Raw(' aria-current="page"') if u == active else "", n) for u, n in links])
     who = t('<div class="top-who"><a href="/account">{}</a><form method="post" action="/logout">{}<button '
             'class="btn btn-link p-0">Sign out</button></form></div>', me["name"], hidden(csrf)) if me else ""
     nav = t('<header class="navbar navbar-expand d-print-none"><div class="container-xl"><a class="navbar-brand" '
             'href="/">Claude Hygiene</a><nav aria-label="Main"><ul class="navbar-nav">{}</ul></nav>{}</div></header>',
-            items, who) if me else ""
+            items, who) if links else ""
     note = t('<div class="alert alert-info" role="status">{}</div>', flash) if flash else ""
     css = "".join('<link rel="stylesheet" href="%s">' % static(n + ".css") for n in ("tabler", "sortable", "app"))
     js = "".join('<script src="%s" defer></script>' % static(n + ".js") for n in ("chart", "sortable", "app"))
@@ -161,7 +163,7 @@ def _error(error):
 def login(error="", email=""):
     return narrow("Sign in", t('<h1>Claude Hygiene</h1><p>Sign in to see your setup checks and your Claude Code '
                                'usage.</p>{}<form method="post" action="/login">{}{}{}</form><p class="text-secondary '
-                               'mt-3">No account, or a lost password? Ask your admin for a link.</p>', _error(error),
+                               'mt-3">No account, or a lost password? Ask your admin for a link.</p><p class="mb-0"><a href="/guides">Read the guides</a></p>', _error(error),
                                field("Email", "email", "email", email, 'autocomplete="username" autofocus'),
                                field("Password", "password", "password", "", 'autocomplete="current-password"'),
                                button("Sign in")))

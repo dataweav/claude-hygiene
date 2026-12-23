@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import accounts as ac
 from . import analytics as an
+from . import guides
 from . import ingest, vendor, views
 from .store import Conflict
 
@@ -182,6 +183,10 @@ class App:
             return self.one_time(r, get, *m.groups())
 
         me, csrf = ac.session(self.store, r.cookies.get(self.cookie, ""))
+        if get and (p == "/guides" or p.startswith("/guides/")):  # open to all: they hold no data
+            body = guides.page(p[8:], me, csrf or "")
+            if body:
+                return Response(body)
         if not me:
             return Response(views.login()) if get and p in ("/", "/login") else go("/login")
         if get:

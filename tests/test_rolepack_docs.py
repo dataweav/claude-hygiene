@@ -218,9 +218,32 @@ def pack_errors(pack):
 
 class PromptShapeTest(unittest.TestCase):
     def test_each_prompt_file_has_exactly_one_text_block(self):
-        for name in ("SWEEP.md", "INTERVIEW.md", "START.md", "CHECK.md", "EVALS.md"):
+        for name in ("SWEEP.md", "INTERVIEW.md", "START.md", "CHECK.md", "EVALS.md", "ADD.md"):
             with self.subTest(file=name):
                 self.assertEqual(len(text_blocks(read(name))), 1)
+
+
+class AddPromptTest(unittest.TestCase):
+    def setUp(self):
+        self.block = flat(prompt("ADD.md"))
+
+    def test_it_looks_at_the_setup_and_picks_the_smallest_change_first(self):
+        order = [self.block.index(x) for x in (
+            "Then wait for my yes. If I do not say yes, stop.", "Shall I read the names and descriptions",
+            "use that one. Stop.", "add one line to the project's instructions", "change that agent", "make a skill. Stop.",
+            "Make a new sub-agent. Go on.", "Draft the file.", "Check that it fits with the rest.", "Shall I write this to",
+            "Shall I add this line?", "Test it with me")]
+        self.assertEqual(order, sorted(order))
+
+    def test_it_writes_one_file_after_a_yes_and_opens_no_secrets(self):
+        self.assertIn("Open no settings file and no .env file.", self.block)
+        self.assertIn("Write it only after my yes. Never overwrite a file", self.block)
+        self.assertIn('tools is "Read, Grep, Glob"', self.block)
+        self.assertIn("how to undo it", self.block)
+
+    def test_the_readme_and_the_onboarding_page_name_it(self):
+        self.assertIn("`ADD.md`", read("README.md"))
+        self.assertIn("rolepack/ADD.md", (REPO / "ONBOARDING.md").read_text(encoding="utf-8"))
 
 
 class SweepPromptTest(unittest.TestCase):

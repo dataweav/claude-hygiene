@@ -10,3 +10,4 @@
 .fix:first-of-type{border-top:0}.copy{white-space:pre-wrap;overflow-wrap:anywhere}p.copy{margin:.5rem 0}
 pre.copy{max-height:none}.edit{max-width:360px;padding-top:.75rem}
 @media (max-width:760px){.navbar nav{order:3;flex-basis:100%}.top-who{margin-left:auto}}
+.prompt{max-height:260px;overflow:auto;margin-bottom:.5rem}

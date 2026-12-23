@@ -1,5 +1,6 @@
 import datetime
 import os
+import re
 import threading
 import unittest
 from unittest import mock
@@ -7,7 +8,7 @@ from unittest import mock
 from helpers import BASE, PW, Browser, World, event, now, report, summary
 from hygieneweb import accounts as ac
 from hygieneweb import analytics as an
-from hygieneweb import views
+from hygieneweb import guides, vendor, views
 from hygieneweb.pricing import cost, price
 from hygieneweb.store import Conflict, SqliteStore, update
 
@@ -286,6 +287,38 @@ class Ingest(unittest.TestCase):
         self.send(events=[summary()])
         r = self.w.browser("mia").go("/team/%s.csv" % self.w.red)
         self.assertIn("'=HYPERLINK(1),rob@example.test,Red,1,5,", r.text)
+
+
+class Guides(unittest.TestCase):
+    def test_every_guide_opens_without_an_account_and_shows_its_prompt(self):
+        w = World()
+        for who in (w.browser(), w.browser("rob")):
+            index = who.go("/guides")
+            self.assertEqual(index.status, 200)
+            for slug, g in guides.BY_SLUG.items():
+                self.assertIn('href="/guides/%s"' % slug, index.text)
+                r = who.go("/guides/" + slug)
+                self.assertEqual(r.status, 200)
+                self.assertNotIn(" style=", r.text)
+                for s in g[5]:
+                    if not isinstance(s, str) and len(s) > 2:
+                        first = vendor.prompt(s[2]).splitlines()[0]
+                        self.assertIn(views.h(first), r.text)
+                for link in re.findall(r'href="/guides/([a-z-]+)"', r.text):
+                    self.assertIn(link, guides.BY_SLUG)
+        self.assertEqual(w.browser().go("/guides/nope").status, 303)
+        self.assertEqual(w.browser("rob").go("/guides/nope").status, 404)
+
+    def test_the_deployed_bundle_holds_every_prompt(self):
+        import io
+        import zipfile
+        import deploy
+        with zipfile.ZipFile(io.BytesIO(deploy.bundle())) as z:
+            names = z.namelist()
+        for g in guides.BY_SLUG.values():
+            for s in g[5]:
+                if not isinstance(s, str) and len(s) > 2:
+                    self.assertIn("shared/rolepack/" + s[2], names)
 
 
 class Numbers(unittest.TestCase):
