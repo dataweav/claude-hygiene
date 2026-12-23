@@ -192,6 +192,35 @@ class Client(unittest.TestCase):
                          (1, 1, 30, 1, {"commit": 1}))
         self.assertNotIn("SECRET", str(self.store.db.execute("SELECT * FROM items").fetchall()))
 
+    def test_a_running_session_reports_once_a_minute_and_counts_once(self):
+        self.install()
+        self.hooks("SessionStart", hi={"source": "startup"})
+        path = os.path.join(self.home, ".claude", "projects", "p", "sess-1.jsonl")
+        os.makedirs(os.path.dirname(path))
+
+        def say(n):
+            ts = helpers.now(1 / 30)
+            with open(path, "a") as f:
+                f.write(json.dumps({"type": "user", "timestamp": ts, "message": {"content": "SECRET"}}) + "\n")
+                f.write(json.dumps({"type": "assistant", "timestamp": ts, "message": {
+                    "id": "m%d" % n, "model": "claude-opus-5-5", "content": [
+                        {"type": "tool_use", "id": "t%d" % n, "name": "Read", "input": {}}],
+                    "usage": {"input_tokens": 10, "output_tokens": 20}}}) + "\n")
+        stop = lambda: self.hooks("Stop", hi={"transcript_path": path})  # noqa: E731
+        total = lambda: an.total(self.days())  # noqa: E731
+        say(1)
+        stop()
+        self.wait(lambda: total()["summaries"] == 1)
+        time.sleep(2.5)  # helpers.now(1 / 30) is two seconds ahead
+        say(2)
+        stop()  # within a minute: nothing goes out
+        time.sleep(1.5)
+        self.assertEqual(total()["summaries"], 1)
+        self.hooks("SessionEnd", hi={"reason": "exit", "transcript_path": path})
+        self.wait(lambda: total()["summaries"] == 2)
+        t = total()
+        self.assertEqual((t["prompts"], t["tools"], t["tokens"], t["sessions"]), (2, {"Read": 2}, 60, 1))
+
     def test_offline_session_is_sent_later_and_counted_once(self):
         self.install()
         app = self.server.RequestHandlerClass

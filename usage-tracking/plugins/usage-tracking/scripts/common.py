@@ -13,13 +13,14 @@ from summary_schema import (MODEL_RE, SUMMARY_VERSION, PARSE_ERRORS, PERMISSION_
                             read_cursor, read_session_cursor, cursor_update)
 
 NOTICE_VERSION = 6
-VERSION = "0.4.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
+VERSION = "0.4.1"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
 # Paths come from __file__, never CLAUDE_PLUGIN_ROOT, so the scripts work from the plugin cache and from
 # ~/.claude/usage-tracking/bin/. In the copied layout the files below do not exist and the fallbacks apply.
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULTS = {"posthog_key": "phc_W59pgrb4dasXN3fIiFqPvF4nCSGLS4fH7MzYZEIemEt", "posthog_host": "https://us.i.posthog.com", "capture_path": "/i/v0/e/",
             "dry_run": False, "identity": "email", "company_marketplaces": [], "session_summary": True}
 NAME_RE = re.compile(r"[A-Za-z0-9_.:@/-]{1,100}")
+SPACED_RE = re.compile(r"[A-Za-z0-9 _.()&'-]{1,100}")
 MAX_FILE_BYTES = 1024 * 1024
 MAX_SKILLS = 500
 
@@ -46,6 +47,13 @@ def clean_name(s):
     if isinstance(s, str) and NAME_RE.fullmatch(s):
         return s
     return "invalid"
+
+
+def readable_name(s):
+    """clean_name for names people choose freely, such as a folder or an MCP server: "My Shop" -> "My-Shop"."""
+    if clean_name(s) != "invalid" or not isinstance(s, str) or not SPACED_RE.fullmatch(s):
+        return clean_name(s)
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", s).strip("-") or "invalid"
 
 
 def summary_on(cfg, env):
@@ -212,7 +220,7 @@ def resolve_tags(ctx):
         top = _git(["rev-parse", "--show-toplevel"], pdir)
         project = os.path.basename(top or os.path.abspath(pdir))
     ctx["team"] = clean_name(team) if team else "unknown"
-    ctx["project"] = clean_name(project)
+    ctx["project"] = readable_name(project)
     return ctx
 
 
@@ -281,6 +289,9 @@ def build_events(hi, ctx):
     elif ev == "UserPromptExpansion":
         name = clean_name(hi.get("command_name"))
         h, _src, origin = skills.lookup_full(name, pdir, home, company)
+        if origin == "unknown":  # Claude Code says where a typed command comes from, also without a SKILL.md
+            origin = skills.origin_of({"userSettings": "user", "projectSettings": "project"}.get(
+                hi.get("command_source")))
         out.append(("skill_used", {
             "skill": name, "trigger": "user", "source": clean_name(hi.get("command_source")),
             "skill_hash": h, "skill_found": h is not None, "skill_origin": origin}))
@@ -301,7 +312,7 @@ def build_events(hi, ctx):
             server = srv["name"]
         src = srv.get("source")
         out.append(("mcp_tool_used", {
-            "mcp_server": clean_name(server), "mcp_tool": clean_name(mtool) if mtool else "unknown",
+            "mcp_server": readable_name(server), "mcp_tool": clean_name(mtool) if mtool else "unknown",
             "mcp_server_source": clean_name(src) if isinstance(src, str) else "unknown"}))
     elif ev == "SessionEnd":
         out.append(("session_ended", {"reason": clean_name(hi.get("reason"))}))

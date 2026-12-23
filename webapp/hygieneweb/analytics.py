@@ -6,7 +6,7 @@ from .ingest import PROJECT_SUMS, SUMS
 from .pricing import cost
 from .vendor import CHECK_COUNT
 
-MAPS = ("skills", "skill_origin", "subagents", "mcp", "mcp_tools", "tools", "permission_mode", "starts",
+MAPS = ("skills", "skill_kind", "subagents", "mcp", "mcp_tools", "tools", "mode_turns", "starts",
         "not_counted")
 METRICS = (("sessions", "Sessions"), ("prompts", "Prompts"), ("tokens", "Tokens"), ("cost", "Estimated cost"),
            ("lines", "Lines changed"), ("commits", "Commits"), ("tool_calls", "Tool calls"))
@@ -37,8 +37,44 @@ def empty():
     t = {k: 0 for k in SUMS}
     t.update({m: {} for m in MAPS})
     t.update({"sessions": 0, "summaries": 0, "active_days": 0, "models": {}, "projects": {}, "skills_installed": 0,
-              "last_day": ""})
+              "last_day": "", "last_at": "", "people": {m: {} for m in MAPS}})
     return t
+
+
+def _kinds_missing(d):
+    """Skill uses stored before the kind of each skill was: a plugin skill has a colon in its name."""
+    left = dict(d.get("skills", {}))
+    for k, n in d.get("skill_kind", {}).items():
+        name = k.partition(" ")[2] if " " in k else k
+        left[name] = left.get(name, 0) - n
+    return {("third_party " if ":" in k else "unknown ") + k: n for k, n in left.items() if n > 0}
+
+
+def skill_rows(t, company=()):
+    """[(skill, kind, uses, people)], most used first. company: plugin or skill names that the admin listed."""
+    out, company = {}, set(company)
+    for k, n in t["skill_kind"].items():
+        kind, _, name = k.partition(" ")
+        if not name:
+            kind, name = "unknown", k  # "other", when a day has too many different names
+        if name in company or name.split(":", 1)[0] in company:
+            kind = "company"
+        out[name, kind] = out.get((name, kind), 0) + n
+    return sorted(((name, kind, n, t["people"]["skills"].get(name, 1)) for (name, kind), n in out.items()),
+                  key=lambda r: (-r[2], r[0]))
+
+
+def kind_totals(rows):
+    out = {}
+    for _, kind, n, _ in rows:
+        out[kind] = out.get(kind, 0) + n
+    return out
+
+
+def periods(days, today=None):
+    """(the chosen days, the same number of days before them)"""
+    both = date_range(2 * days + 1, today)
+    return both[days + 1:], both[:days + 1]
 
 
 def total(docs):
@@ -51,6 +87,9 @@ def total(docs):
         for m in MAPS:
             for k, n in d.get(m, {}).items():
                 t[m][k] = t[m].get(k, 0) + n
+        for k, n in _kinds_missing(d).items():
+            t["skill_kind"][k] = t["skill_kind"].get(k, 0) + n
+        t["last_at"] = max(t["last_at"], d.get("last_at", ""))
         _add_models(t["models"], d.get("models", {}))
         for name, p in d.get("projects", {}).items():
             q = t["projects"].setdefault(name, dict({k: 0 for k in PROJECT_SUMS}, starts=0, models={}))
@@ -74,6 +113,7 @@ def merge(totals):
         for m in MAPS:
             for k, n in t[m].items():
                 out[m][k] = out[m].get(k, 0) + n
+                out["people"][m][k] = out["people"][m].get(k, 0) + 1
         _add_models(out["models"], t["models"])
         for name, p in t["projects"].items():
             q = out["projects"].setdefault(name, dict({k: 0 for k in PROJECT_SUMS}, starts=0, models={}))
@@ -81,6 +121,7 @@ def merge(totals):
                 q[k] += p[k]
             _add_models(q["models"], p["models"])
         out["last_day"] = max(out["last_day"], t["last_day"])
+        out["last_at"] = max(out["last_at"], t["last_at"])
     return finish(out)
 
 

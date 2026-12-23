@@ -7,6 +7,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+PART_MS = 60 * 1000
 
 
 def _gate(ctx, session_id):
@@ -25,6 +26,15 @@ def _hand_off(payload, sync):
                          start_new_session=True, close_fds=True)
     p.stdin.write(json.dumps(payload).encode("utf-8"))
     p.stdin.close()
+
+
+def _part_due(ctx, sid):
+    """A long session reports its counts as it goes, at most once a minute."""
+    e = common_mod.read_session_cursor(ctx, sid)
+    if not isinstance(e.get("run_start"), int):
+        return False
+    last = e.get("last_ts")
+    return not isinstance(last, int) or common_mod.now_ms() - last >= PART_MS
 
 
 def _job(hi, sid):
@@ -49,6 +59,12 @@ def main():
     if ctx["mode"] == "off":
         return
     ev = hi.get("hook_event_name")
+    if ev == "Stop":  # only the web app setup adds this hook
+        sid = common_mod.clean_name(hi.get("session_id"))
+        if ctx["dest"] == "webapp" and "agent_id" not in hi and _gate(ctx, sid) and _part_due(ctx, sid):
+            _hand_off({"debug": env.get("USAGE_DEBUG") == "1", "job": dict(_job(hi, sid), part=True)},
+                      env.get("USAGE_SYNC") == "1")
+        return
     if ev != "SessionEnd":  # SessionEnd has a 1 s budget: no git here, the child does the tags
         common_mod.resolve_tags(ctx)
     sid = common_mod.clean_name(hi.get("session_id"))

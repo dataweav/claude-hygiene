@@ -28,7 +28,7 @@ def bundle():
     files = {}
     for sub in ("hygieneweb", os.path.join("hygieneweb", "static"), "client"):
         for name in sorted(os.listdir(os.path.join(HERE, sub))):
-            if name.endswith((".py", ".css", ".js")):
+            if name.endswith((".py", ".css", ".js", ".txt")):
                 files[sub + "/" + name] = os.path.join(HERE, sub, name)
     scripts = os.path.join(PLUGIN, "scripts")
     for name in sorted(os.listdir(scripts)):

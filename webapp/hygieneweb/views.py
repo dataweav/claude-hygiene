@@ -1,5 +1,9 @@
 """HTML pages. Every value goes through h(), so a name can never become markup."""
 import datetime
+import functools
+import hashlib
+import json
+import os
 from html import escape
 from urllib.parse import urlencode
 
@@ -51,29 +55,47 @@ def when(ts):
     return Raw('<time datetime="%s">%s</time>' % (h(ts), h(ts[:10]))) if ts else h("never")
 
 
+def fresh(ts):
+    """When the newest data arrived. app.js turns it into the reader's own time."""
+    if not ts:
+        return "no data yet"
+    return t('newest data <time datetime="{}" data-ago>{} UTC</time>', ts, ts[:16].replace("T", " "))
+
+
+@functools.lru_cache(None)
+def static(name):
+    """The address changes with the content, so a browser never mixes a new page with an old script."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", name), "rb") as f:
+        return "/static/%s?v=%s" % (name, hashlib.sha256(f.read()).hexdigest()[:10])
+
+
 # ------------------------------------------------------------------ page frame
 
 def page(title, body, me=None, csrf="", flash="", active=""):
-    nav = ""
+    links = []
     if me:
-        links = []
         if me["role"] == "admin":
             links.append(("/org", "All teams"))
-        elif me["role"] == "manager":
+        elif me["role"] == "manager" and me["team"]:
             links.append(("/team/" + me["team"], "My team"))
         links += [("/me", "My usage"), ("/setup", "Set up")]
         if me["role"] in ("admin", "manager"):
             links.append(("/people", "People"))
-        items = j(*[t('<a href="{}"{}>{}</a>', u, Raw(' aria-current="page"') if u == active else "", n)
-                    for u, n in links])
-        nav = t('<header class="top"><a class="brand" href="/">Claude Hygiene</a><nav aria-label="Main">{}</nav>'
-                '<div class="who"><a href="/account">{}</a><form method="post" action="/logout">{}'
-                '<button class="link">Sign out</button></form></div></header>', items, me["name"], hidden(csrf))
-    note = t('<p class="flash" role="status">{}</p>', flash) if flash else ""
+    items = j(*[t('<li class="nav-item{}"><a class="nav-link" href="{}"{}>{}</a></li>', " active" if u == active
+                  else "", u, Raw(' aria-current="page"') if u == active else "", n) for u, n in links])
+    who = t('<div class="top-who"><a href="/account">{}</a><form method="post" action="/logout">{}<button '
+            'class="btn btn-link p-0">Sign out</button></form></div>', me["name"], hidden(csrf)) if me else ""
+    nav = t('<header class="navbar navbar-expand d-print-none"><div class="container-xl"><a class="navbar-brand" '
+            'href="/">Claude Hygiene</a><nav aria-label="Main"><ul class="navbar-nav">{}</ul></nav>{}</div></header>',
+            items, who) if me else ""
+    note = t('<div class="alert alert-info" role="status">{}</div>', flash) if flash else ""
+    css = "".join('<link rel="stylesheet" href="%s">' % static(n + ".css") for n in ("tabler", "sortable", "app"))
+    js = "".join('<script src="%s" defer></script>' % static(n + ".js") for n in ("chart", "sortable", "app"))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1"><title>%s · Claude Hygiene</title>'
-            '<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head>'
-            '<body>%s<main>%s%s</main></body></html>' % (h(title), nav, note, body))
+            '<link rel="icon" href="data:,"><script src="%s"></script>%s%s</head>'
+            '<body><div class="page">%s<main class="page-body"><div class="container-xl">%s%s</div></main></div>'
+            '</body></html>' % (h(title), static("theme.js"), css, js, nav, note, body))
 
 
 def hidden(csrf):
@@ -81,147 +103,140 @@ def hidden(csrf):
 
 
 def field(label, name, kind="text", value="", extra="", hint=""):
-    return t('<label class="field"><span>{}</span><input name="{}" type="{}" value="{}" required {}>{}</label>',
-             label, name, kind, value, Raw(extra), t('<small>{}</small>', hint) if hint else "")
+    return t('<label class="mb-3 d-block"><span class="form-label">{}</span><input class="form-control" name="{}" '
+             'type="{}" value="{}" required {}>{}</label>', label, name, kind, value, Raw(extra),
+             t('<span class="form-hint">{}</span>', hint) if hint else "")
 
 
 def select(label, name, options, value=""):
     opts = j(*[t('<option value="{}"{}>{}</option>', v, Raw(" selected") if v == value else "", n)
                for v, n in options])
-    return t('<label class="field"><span>{}</span><select name="{}">{}</select></label>', label, name, opts)
+    return t('<label class="mb-3 d-block"><span class="form-label">{}</span><select class="form-select" name="{}">{}'
+             '</select></label>', label, name, opts)
+
+
+def button(text, cls="btn-primary", extra=""):
+    return t('<button class="btn {}" {}>{}</button>', cls, Raw(extra), text)
+
+
+def card(title, body, note="", col="col-12", pad=True):
+    """One section. pad=False for a table that fills the card."""
+    head_ = t('<div class="card-header"><div><h2 class="card-title">{}</h2>{}</div></div>', title,
+              t('<p class="card-subtitle">{}</p>', note) if note else "") if title else ""
+    return t('<section class="{}"><div class="card h-100">{}{}</div></section>', col, head_,
+             t('<div class="card-body">{}</div>', body) if pad else body)
+
+
+def row(*cards):
+    return t('<div class="row row-cards mb-3">{}</div>', j(*cards))
+
+
+def table(heads, rows, cls="", sort=True):
+    """heads: [(text, is a number)]; rows: [[cell or (cell, sort value)]]"""
+    top = j(*[t('<th{}>{}</th>', Raw(' class="text-end"') if n else "", x) for x, n in heads])
+    def cell(i, c):
+        c, by = c if isinstance(c, tuple) else (c, None)
+        return t('<td{}{}>{}</td>', Raw(' class="text-end num"') if heads[i][1] else "",
+                 t(' data-sort="{}"', by) if by is not None else "", c)
+    body = j(*[t("<tr>{}</tr>", j(*[cell(i, c) for i, c in enumerate(r)])) for r in rows])
+    return t('<div class="table-responsive"><table class="table table-vcenter card-table{} {}"><thead><tr>{}</tr>'
+             '</thead><tbody>{}</tbody></table></div>', " sortable n-last" if sort and len(rows) > 1 else "", cls, top,
+             body)
+
+
+def narrow(title, body, me=None, csrf="", flash="", active="", wide=False):
+    return page(title, t('<div class="{}"><div class="card card-md"><div class="card-body">{}</div></div></div>',
+                         "narrow wide" if wide else "narrow", body), me, csrf, flash, active)
 
 
 def simple(title, text, link="", link_text=""):
-    more = t('<p><a class="button" href="{}">{}</a></p>', link, link_text) if link else ""
-    return page(title, t('<section class="narrow"><h1>{}</h1><p>{}</p>{}</section>', title, text, more))
+    more = t('<a class="btn btn-primary" href="{}">{}</a>', link, link_text) if link else ""
+    return narrow(title, t("<h1>{}</h1><p>{}</p>{}", title, text, more))
+
+
+def _error(error):
+    return t('<div class="alert alert-danger" role="alert">{}</div>', error) if error else ""
 
 
 def login(error="", email=""):
-    err = t('<p class="error" role="alert">{}</p>', error) if error else ""
-    return page("Sign in", t('<section class="narrow"><h1>Claude Hygiene</h1><p>Sign in to see your setup checks '
-                             'and your Claude Code usage.</p>{}<form method="post" action="/login">{}{}'
-                             '<button>Sign in</button></form><p class="muted">No account, or a lost password? '
-                             'Ask your admin for a link.</p></section>', err,
-                             field("Email", "email", "email", email, 'autocomplete="username" autofocus'),
-                             field("Password", "password", "password", "", 'autocomplete="current-password"')))
+    return narrow("Sign in", t('<h1>Claude Hygiene</h1><p>Sign in to see your setup checks and your Claude Code '
+                               'usage.</p>{}<form method="post" action="/login">{}{}{}</form><p class="text-secondary '
+                               'mt-3">No account, or a lost password? Ask your admin for a link.</p>', _error(error),
+                               field("Email", "email", "email", email, 'autocomplete="username" autofocus'),
+                               field("Password", "password", "password", "", 'autocomplete="current-password"'),
+                               button("Sign in")))
 
 
-def choose_password(title, intro, action, button, ask=False, error="", email="", name=""):
-    err = t('<p class="error" role="alert">{}</p>', error) if error else ""
+def choose_password(title, intro, action, button_text, ask=False, error="", email="", name=""):
     who = j(field("Your name", "name", value=name), field("Your work email", "email", "email", email)) if ask else ""
-    return page(title, t('<section class="narrow"><h1>{}</h1><p>{}</p>{}<form method="post" action="{}">{}{}'
-                         '<button>{}</button></form></section>', title, intro, err, action, who,
-                         field("Password", "password", "password", "",
-                               'minlength="12" autocomplete="new-password"', "At least 12 characters."), button))
+    return narrow(title, t('<h1>{}</h1><p>{}</p>{}<form method="post" action="{}">{}{}{}</form>', title, intro,
+                           _error(error), action, who,
+                           field("Password", "password", "password", "", 'minlength="12" autocomplete="new-password"',
+                                 "At least 12 characters."), button(button_text)))
 
 
-# ------------------------------------------------------------------ charts
+# ------------------------------------------------------------------ parts of a report
 
-W, H, LEFT, BOTTOM, TOP = 720, 200, 52, 22, 10
-
-
-def _nice(v):
-    if v <= 0:
-        return 1
-    mag = 10 ** (len(str(int(v))) - 1) if v >= 1 else 0.01
-    while mag * 10 < v:
-        mag *= 10
-    return next(m * mag for m in (1, 2, 4, 6, 8, 10) if m * mag >= v)
-
-
-def _x_labels(days, slot):
-    step = max(1, round(len(days) / 6))
-    return j(*[t('<text class="tick" x="{}" y="{}" text-anchor="middle">{}</text>',
-                 "%.1f" % (LEFT + slot * (i + .5)), H - 5, _short(d))
-               for i, d in enumerate(days) if i % step == 0 and i + step / 2.0 < len(days) + 1])
+def chart(title, kind, points, fmt, note="", tools=""):
+    """points: [(day, value or None)]. Chart.js draws it from the data attribute; the table holds the same numbers."""
+    data = json.dumps({"kind": kind, "name": title, "fmt": fmt, "days": [d for d, _ in points],
+                       "values": [v for _, v in points]})
+    show = {"money": money, "percent": lambda v: "%d%%" % v}.get(fmt, num)
+    rows = [[d, (show(v), v)] for d, v in reversed(points) if v]
+    alt = t('<details class="mt-2"><summary>Show as a table</summary>{}</details>',
+            table([("Day", 0), (title, 1)], rows)) if rows else ""
+    return card(title, t('{}<div class="chart-box"><canvas data-chart="{}" role="img" aria-label="{}"></canvas></div>{}',
+                         tools, data, title, alt), note)
 
 
-def _short(day):
-    d = datetime.date.fromisoformat(day)
-    return "%s %d" % (d.strftime("%b"), d.day)
+def change(now, before, had):
+    """The difference with the period before. No color: more use is not better or worse."""
+    if not had:
+        return ""
+    if not before:
+        return "new" if now else ""
+    p = round(100.0 * (now - before) / before)
+    return "no change" if p == 0 else "%s %d%%" % ("up" if p > 0 else "down", abs(p))
 
 
-def _grid(top, label):
-    out = []
-    for f in (0, .5, 1):
-        y = TOP + (H - TOP - BOTTOM) * (1 - f)
-        out.append(t('<line class="grid" x1="{}" x2="{}" y1="{}" y2="{}"/><text class="tick" x="{}" y="{}" '
-                     'text-anchor="end">{}</text>', LEFT, W, y, y, LEFT - 8, y + 4, label(top * f)))
-    return j(*out)
-
-
-def bar_chart(points, metric, name):
-    days, values = [p[0] for p in points], [p[1] for p in points]
-    top, slot = _nice(max(values, default=0)), (W - LEFT) / float(len(points))
-    if metric != "cost":
-        top = max(top, 2)
-    bw, full, bars = min(24, max(2, slot - 2)), H - TOP - BOTTOM, []
-    for i, (d, v) in enumerate(points):
-        x, bh = LEFT + slot * i + (slot - bw) / 2, full * v / float(top)
-        r = min(4, bw / 2, bh)
-        y = H - BOTTOM - bh
-        path = "M%.1f %.1fV%.1fQ%.1f %.1f %.1f %.1fH%.1fQ%.1f %.1f %.1f %.1fV%.1fZ" % (
-            x, H - BOTTOM, y + r, x, y, x + r, y, x + bw - r, x + bw, y, x + bw, y + r, H - BOTTOM) if bh > 0 else ""
-        bars.append(t('<g class="mark" data-tip="{}"><rect class="hit" x="{}" y="{}" width="{}" height="{}"/>'
-                      '<path class="bar" d="{}"/></g>', "%s: %s" % (_short(d), shown(metric, v)),
-                      "%.1f" % (LEFT + slot * i), TOP, "%.1f" % slot, full, path))
-    rows = j(*[t("<tr><td>{}</td><td class=n>{}</td></tr>", d, shown(metric, v)) for d, v in reversed(points)])
-    return t('<figure class="chart"><figcaption>{} per day</figcaption><svg viewBox="0 0 {} {}" role="img" '
-             'aria-label="{} per day, bar chart">{}{}{}</svg><details><summary>Show as a table</summary>'
-             '<table><thead><tr><th>Day</th><th class=n>{}</th></tr></thead><tbody>{}</tbody></table></details>'
-             '</figure>', name, W, H, name, _grid(top, lambda v: shown(metric, v)), j(*bars),
-             _x_labels(days, slot), name, rows)
-
-
-def line_chart(points, name):
-    """Percent by day. Days without a report are gaps in the data, so the line joins the days that have one."""
-    days, slot, full = [p[0] for p in points], (W - LEFT) / float(len(points)), H - TOP - BOTTOM
-    known = [(LEFT + slot * (i + .5), TOP + full * (1 - v / 100.0), d, v) for i, (d, v) in enumerate(points)
-             if v is not None]
-    if not known:
-        return Raw("")
-    line = "M" + "L".join("%.1f %.1f" % (x, y) for x, y, _, _ in known)
-    dots = j(*[t('<g class="mark" data-tip="{}"><rect class="hit" x="{}" y="{}" width="{}" height="{}"/>'
-                 '<circle class="dot" cx="{}" cy="{}" r="4"/></g>', "%s: %d%% of checks pass" % (_short(d), v),
-                 "%.1f" % (x - max(slot, 8) / 2), TOP, "%.1f" % max(slot, 8), full, "%.1f" % x, "%.1f" % y)
-               for x, y, d, v in known])
-    rows = j(*[t("<tr><td>{}</td><td class=n>{}%</td></tr>", d, v) for _, _, d, v in reversed(known)])
-    return t('<figure class="chart"><figcaption>{}</figcaption><svg viewBox="0 0 {} {}" role="img" '
-             'aria-label="{}, line chart">{}<path class="line" d="{}"/>{}{}</svg><details><summary>Show as a table'
-             '</summary><table><thead><tr><th>Day</th><th class=n>Checks that pass</th></tr></thead><tbody>{}'
-             '</tbody></table></details></figure>', name, W, H, name, _grid(100, lambda v: "%d%%" % v), line, dots,
-             _x_labels(days, slot), rows)
-
-
-def top_list(title, counts, unit, limit=10, empty="Nothing yet.", label=num):
-    rows = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    if not rows:
-        return t('<section class="card"><h3>{}</h3><p class="muted">{}</p></section>', title, empty)
-    top = float(rows[0][1]) or 1
-    body = [t('<tr><td class="name">{}</td><td class="meter"><svg viewBox="0 0 100 8" preserveAspectRatio="none" '
-              'aria-hidden="true"><rect class="bar" width="{}" height="8"/></svg></td><td class=n>{}</td></tr>',
-              k, "%.1f" % max(1, 100 * v / top), label(v)) for k, v in rows]
-    more = t('<details><summary>Show {} more</summary><table><tbody>{}</tbody></table></details>',
-             len(rows) - limit, j(*body[limit:])) if len(rows) > limit else ""
-    return t('<section class="card"><h3>{}</h3><table class="bars"><thead class="sr"><tr><th>Name</th><th></th>'
-             '<th>{}</th></tr></thead><tbody>{}</tbody></table>{}</section>', title, unit, j(*body[:limit]), more)
-
-
-def tile(label, value, note=""):
-    return t('<div class="tile"><span>{}</span><strong>{}</strong>{}</div>', label, value,
-             t("<small>{}</small>", note) if note else "")
+def tile(label, value, note="", delta=""):
+    return t('<div class="col-6 col-md-3"><div class="card card-sm h-100"><div class="card-body"><div class="subheader">'
+             '{}</div><div class="h1 mb-1">{}</div>{}{}</div></div></div>', label, value,
+             t('<div class="text-secondary">{}</div>', note) if note else "",
+             t('<div class="text-secondary small">{} on the period before</div>', delta) if delta else "")
 
 
 def tiles(*items):
-    return t('<div class="tiles">{}</div>', j(*items))
+    return t('<div class="row row-cards mb-3">{}</div>', j(*items))
 
 
-STATUS = {"passed": ("ok", "✓", "Pass"), "failed": ("bad", "✕", "Fix"), "not_counted": ("na", "–", "n/a")}
+def top_list(title, unit, counts, people=None, col="col-lg-6", limit=10, empty="", note=""):
+    """Names with a bar, most used first. people: {name: how many people used it}, for a team."""
+    rows = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    if not rows:
+        return card(title, t('<p class="text-secondary mb-0">{}</p>', empty or "None used in this range."), note, col)
+    top = max(1, rows[0][1])
+    heads = [("Name", 0), ("", 0), (unit, 1)] + ([("People", 1)] if people is not None else [])
+    cells = [[t('<span class="text-break">{}</span>', k),
+              (t('<progress class="progress progress-sm" value="{}" max="{}" aria-hidden="true"></progress>', n, top), n),
+              (num(n), n)] + ([(people.get(k, 1))] if people is not None else []) for k, n in rows]
+    more = t('<details class="card-body"><summary>Show {} more</summary>{}</details>', len(rows) - limit,
+             table(heads, cells[limit:], "bars")) if len(rows) > limit else ""
+    return card(title, j(table(heads, cells[:limit], "bars"), more), note, col, pad=False)
 
 
-def status(outcome):
+STATUS = {"passed": ("text-green", "✓", "Pass"), "failed": ("text-red", "✕", "Fix"),
+          "not_counted": ("text-secondary", "–", "n/a")}
+
+
+def status(outcome, short=False):
     cls, icon, word = STATUS.get(outcome, STATUS["not_counted"])
-    return t('<span class="st {}"><i aria-hidden="true">{}</i>{}</span>', cls, icon, word)
+    return t('<span class="text-nowrap"{}><b class="{}" aria-hidden="true">{}</b> <span class="{}">{}</span></span>',
+             t(' title="{}"', word) if short else "", cls, icon, "visually-hidden" if short else "", word)
+
+
+def percent(p, c):
+    return "%d%%" % round(100.0 * p / c) if c else "–"
 
 
 # ------------------------------------------------------------------ filters
@@ -229,159 +244,242 @@ def status(outcome):
 RANGES = ((7, "7 days"), (30, "30 days"), (90, "90 days"))
 
 
-def filters(path, view, days, metric, csv=True):
+def report_head(title, sub, path, view, days, metric):
     def link(label, on, **kw):
         q = dict({"view": view, "days": days, "metric": metric}, **kw)
-        return t('<a href="{}?{}"{}>{}</a>', path, urlencode(q), Raw(' aria-current="true"') if on else "", label)
+        return t('<a class="btn{}" href="{}?{}"{}>{}</a>', " active" if on else "", path, urlencode(q),
+                 Raw(' aria-current="true"') if on else "", label)
     tabs = j(link("Usage", view == "usage", view="usage"), link("Hygiene", view == "hygiene", view="hygiene"))
     rng = j(*[link(n, d == days, days=d) for d, n in RANGES])
-    sel = ""
-    if view == "usage":
-        sel = t('<form method="get" action="{}" class="pick"><input type="hidden" name="view" value="usage">'
-                '<input type="hidden" name="days" value="{}"><label>Chart <select name="metric" data-submit>{}'
-                '</select></label><noscript><button>Show</button></noscript></form>', path, days,
-                j(*[t('<option value="{}"{}>{}</option>', k, Raw(" selected") if k == metric else "", n)
-                    for k, n in an.METRICS]))
-    down = t('<a class="csv" href="{}.csv?days={}">Download CSV</a>', path, days) if csv else ""
-    return t('<div class="filters"><div class="seg" role="group" aria-label="View">{}</div><div class="seg" '
-             'role="group" aria-label="Range">{}</div>{}{}</div>', tabs, rng, sel, down)
+    return t('<div class="report-head"><div><h1 class="page-title">{}</h1><div class="text-secondary">{}</div></div>'
+             '<div class="btn-list"><div class="btn-group" role="group" aria-label="View">{}</div>'
+             '<div class="btn-group" role="group" aria-label="Range">{}</div>'
+             '<a class="btn" href="{}.csv?days={}">Download usage CSV</a></div></div>', title, sub, tabs, rng, path, days)
+
+
+def metric_picker(path, days, metric):
+    return t('<form method="get" action="{}" class="metric"><input type="hidden" name="view" value="usage">'
+             '<input type="hidden" name="days" value="{}"><label>Show <select class="form-select form-select-sm" '
+             'name="metric" data-submit>{}</select></label><noscript><button class="btn btn-sm">Show</button></noscript>'
+             '</form>', path, days, j(*[t('<option value="{}"{}>{}</option>', k, Raw(" selected") if k == metric else
+                                          "", n) for k, n in an.METRICS]))
 
 
 # ------------------------------------------------------------------ usage
 
-def usage_tiles(s, people=None):
-    out = [tile("Active people", "%d of %d" % people)] if people else [tile("Active days", s["active_days"])]
-    out += [tile("Sessions", num(s["sessions"]), "%s open in total" % hours(s["span_s"])),
-            tile("Prompts", num(s["prompts"]), "%s Claude turns" % num(s["assistant_turns"])),
-            tile("Tokens", num(s["tokens"]), "%s in subagents, without cache" % num(s["subagent_tokens"])),
-            tile("Estimated cost", money(s["cost"]), "at API list prices"),
-            tile("Lines changed", num(s["lines"]), "+%s / -%s" % (num(s["lines_added"]), num(s["lines_removed"]))),
-            tile("Commits", num(s["commits"]), "%s pull requests" % num(s["prs"])),
-            tile("Tool calls", num(s["tool_calls"]), "%s subagent calls" % num(s["subagent_calls"]))]
-    return tiles(*out)
+def usage_tiles(s, was, people=None):
+    """was: the totals of the period before. people: (active, active before, all) for a team."""
+    had = was["active_days"] > 0
+    d = lambda k: change(s[k], was[k], had)  # noqa: E731
+    first = tile("Active people", "%d of %d" % (people[0], people[2]), "sent usage in this range",
+                 change(people[0], people[1], had)) if people else \
+        tile("Active days", s["active_days"], "", d("active_days"))
+    return tiles(first, tile("Sessions", num(s["sessions"]), "%s from first to last message" % hours(s["span_s"]),
+                             d("sessions")),
+                 tile("Prompts", num(s["prompts"]), "%s Claude turns" % num(s["assistant_turns"]), d("prompts")),
+                 tile("Estimated cost", money(s["cost"]), "%s tokens, at API list prices" % num(s["tokens"]), d("cost")),
+                 tile("Lines changed", num(s["lines"]), "+%s / -%s" % (num(s["lines_added"]), num(s["lines_removed"])),
+                      d("lines")),
+                 tile("Commits", num(s["commits"]), "%s pull requests" % num(s["prs"]), d("commits")),
+                 tile("Tool calls", num(s["tool_calls"]), "%s MCP calls" % num(sum(s["mcp"].values())),
+                      d("tool_calls")),
+                 tile("Skill uses", num(sum(s["skills"].values())), "%s subagent starts" %
+                      num(sum(s["subagents"].values())), change(sum(s["skills"].values()), sum(was["skills"].values()),
+                                                                had)))
 
 
-def models_table(s):
+KINDS = (("company", "Company", "bg-blue-lt"), ("personal", "Personal", "bg-green-lt"),
+         ("third_party", "Third-party plugin", "bg-orange-lt"), ("unknown", "Built in or other", "bg-secondary-lt"))
+KIND_HELP = ("Company: in a project's .claude folder, or on the admin's company list. Personal: in the person's own "
+             "~/.claude folder. Third-party plugin: from an installed plugin. Built in or other: part of Claude Code, "
+             "or not found on the machine.")
+
+
+def skills_cards(s, company, team):
+    rows = an.skill_rows(s, company)
+    if not rows:
+        return card("Skills", t('<p class="mb-1">No skill used in this range.</p><p class="text-secondary mb-0">A skill '
+                                'counts when a person types its command, such as /commit, or when Claude loads it.</p>'))
+    names = {k: (n, c) for k, n, c in KINDS}
+    kinds = an.kind_totals(rows)
+    all_ = sum(kinds.values())
+    by_kind = [[t('<span class="badge {}">{}</span>', c, n), (num(kinds.get(k, 0)), kinds.get(k, 0)),
+                percent(kinds.get(k, 0), all_)] for k, n, c in KINDS]
+    cells = [[t('<span class="text-break">{}</span>', name), t('<span class="badge {}">{}</span>', names[kind][1],
+                                                               names[kind][0]), (num(n), n)] +
+             ([p] if team else []) for name, kind, n, p in rows]
+    heads = [("Skill", 0), ("Whose", 0), ("Uses", 1)] + ([("People", 1)] if team else [])
+    more = t('<details class="card-body"><summary>Show {} more</summary>{}</details>', len(rows) - 15,
+             table(heads, cells[15:])) if len(rows) > 15 else ""
+    return j(card("Skills", j(table(heads, cells[:15]), more), "", "col-lg-7", pad=False),
+             card("Whose skills", j(table([("Whose", 0), ("Uses", 1), ("Share", 1)], by_kind, sort=False),
+                                    t('<div class="card-body text-secondary">{}</div>', KIND_HELP)), "", "col-lg-5",
+                  pad=False))
+
+
+def models_card(s):
     rows = sorted(s["models"].items(), key=lambda kv: -sum(kv[1]))
     if not rows:
-        return top_list("Models", {}, "Tokens")
-    body = j(*[t("<tr><td>{}</td>{}<td class=n>{}</td></tr>", m,
-                 j(*[t("<td class=n>{}</td>", num(x)) for x in r]),
-                 money(cost({m: r})[0]) if not cost({m: r})[1] else "no price") for m, r in rows])
-    return t('<section class="card wide"><h3>Models</h3><div class="scroll"><table><thead><tr><th>Model</th>'
-             '<th class=n>Input</th><th class=n>Output</th><th class=n>Cache read</th><th class=n>Cache write</th>'
-             '<th class=n>Estimate</th></tr></thead><tbody>{}</tbody></table></div><p class="muted">The estimate uses '
-             'API list prices read on {} and the 5-minute price for cache writes. It is not a bill: a Claude plan is '
-             'not paid per token.</p></section>', body, PRICES_READ)
+        return card("Models", t('<p class="text-secondary mb-0">No tokens in this range.</p>'))
+    cells = []
+    for m, r in rows:
+        price, unpriced = cost({m: r})
+        cells.append([m] + [(num(x), x) for x in r] + [("no price", 0) if unpriced else (money(price), price)])
+    return card("Models", table([("Model", 0), ("Input", 1), ("Output", 1), ("Cache read", 1), ("Cache write", 1),
+                                 ("Estimate", 1)], cells),
+                "API list prices read on %s, with the 5-minute price for cache writes. This is not a bill: a Claude "
+                "plan is not paid per token." % PRICES_READ, pad=False)
 
 
-def projects_table(s):
+def projects_card(s):
     rows = sorted(s["projects"].items(), key=lambda kv: (-kv[1]["prompts"], kv[0]))
     if not rows:
-        return top_list("Projects", {}, "Prompts")
-    body = j(*[t("<tr><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td>"
-                 "<td class=n>{}</td><td class=n>{}</td></tr>", n, num(p["starts"]), num(p["prompts"]),
-                 num(p["lines_added"] + p["lines_removed"]), num(p["commits"]), num(p["prs"]),
-                 money(cost(p["models"])[0])) for n, p in rows[:40]])
-    return t('<section class="card wide"><h3>Projects</h3><div class="scroll"><table><thead><tr><th>Project</th>'
-             '<th class=n>Session starts</th><th class=n>Prompts</th><th class=n>Lines</th><th class=n>Commits</th>'
-             '<th class=n>PRs</th><th class=n>Estimate</th></tr></thead><tbody>{}</tbody></table></div></section>',
-             body)
+        return card("Projects", t('<p class="text-secondary mb-0">No project in this range.</p>'))
+    cells = []
+    for n, p in rows[:40]:
+        c, lines = cost(p["models"])[0], p["lines_added"] + p["lines_removed"]
+        cells.append([n if n != "invalid" else "name not readable", p["starts"], (num(p["prompts"]), p["prompts"]),
+                      (num(p["tool_calls"]), p["tool_calls"]), (num(lines), lines), p["commits"], p["prs"],
+                      (money(c), c)])
+    return card("Projects", table([("Project", 0), ("Sessions", 1), ("Prompts", 1), ("Tool calls", 1), ("Lines", 1),
+                                   ("Commits", 1), ("PRs", 1), ("Estimate", 1)], cells), pad=False)
 
 
-def usage_details(s):
+MODES = {"default": "Asks before changes", "acceptEdits": "Accepts edits", "plan": "Plan mode", "auto": "Auto mode",
+         "bypassPermissions": "Skips all permissions", "dontAsk": "Never asks", "other": "Not known"}
+
+
+def usage_details(s, company=(), team=False):
+    p = s["people"] if team else {}
     note = ""
     if s["not_counted"]:
-        n = sum(s["not_counted"].values())
-        note = t('<p class="muted">{} of {} session summaries could not be counted (for example, a very large '
-                 'session). Their skills and tools still show.</p>', n, s["summaries"])
-    return j(note, t('<div class="grid2">{}{}{}{}{}{}{}{}{}</div>', projects_table(s), models_table(s),
-                     top_list("Skills", s["skills"], "Uses"), top_list("Tools", s["tools"], "Calls"),
-                     top_list("MCP servers", s["mcp"], "Calls"), top_list("MCP tools", s["mcp_tools"], "Calls"),
-                     top_list("Subagents", s["subagents"], "Starts"),
-                     top_list("Whose skills", {k.replace("_", " "): v for k, v in s["skill_origin"].items()}, "Uses"),
-                     top_list("Permission mode at the end of a session", s["permission_mode"], "Sessions")))
+        note = t('<div class="alert alert-warning">{} of {} summaries could not be counted, for example because a '
+                 'session was very large. Their skills and tools still show.</div>', sum(s["not_counted"].values()),
+                 s["summaries"])
+    # MCP calls have their own card, with the name of each server.
+    tools = {k: n for k, n in s["tools"].items() if k != "mcp"}
+    modes = {MODES.get(k, k): n for k, n in s["mode_turns"].items()}
+    return j(note, row(skills_cards(s, company, team)),
+             row(top_list("Tools", "Calls", tools, p.get("tools")),
+                 top_list("Subagents", "Starts", s["subagents"], p.get("subagents")),
+                 top_list("MCP servers", "Calls", s["mcp"], p.get("mcp")),
+                 top_list("MCP tools", "Calls", s["mcp_tools"], p.get("mcp_tools"))),
+             row(projects_card(s), models_card(s), top_list("Permission mode", "Claude turns", modes,
+                                                            note="How freely Claude worked in these sessions.")))
 
 
-def members_table(rows, metric):
+def members_card(rows, hyg, metric):
     """rows: [(user, totals)]"""
-    body = j(*[t('<tr><td><a href="/person/{}">{}</a>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td>'
-                 '<td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td>'
-                 '<td>{}</td></tr>', u["id"], u["name"], "" if u["active"] else t(' <span class="tag">off</span>'),
-                 s["active_days"], num(s["sessions"]), num(s["prompts"]), num(s["tokens"]), money(s["cost"]),
-                 num(s["lines"]), num(s["commits"]), num(s["prs"]), s["last_day"] or "no data yet")
-               for u, s in sorted(rows, key=lambda r: (-r[1][metric], r[0]["name"].lower()))])
-    return t('<section class="card wide"><h3>People</h3><div class="scroll"><table><thead><tr><th>Name</th>'
-             '<th class=n>Active days</th><th class=n>Sessions</th><th class=n>Prompts</th><th class=n>Tokens</th>'
-             '<th class=n>Estimate</th><th class=n>Lines</th><th class=n>Commits</th><th class=n>PRs</th>'
-             '<th>Last active</th></tr></thead><tbody>{}</tbody></table></div><p class="muted">These counts show how '
-             'much someone uses Claude Code. They do not measure how good or how hard the work was.</p></section>',
-             body)
+    cells = []
+    for u, s in sorted(rows, key=lambda r: (-r[1][metric], r[0]["name"].lower())):
+        x, skills = hyg[u["id"]], s["skills"]
+        cells.append([(t('<a href="/person/{}">{}</a>{}', u["id"], u["name"], "" if u["active"] else
+                         t(' <span class="badge bg-secondary-lt">off</span>')), u["name"].lower()),
+                      s["active_days"], (num(s["sessions"]), s["sessions"]), (num(s["prompts"]), s["prompts"]),
+                      (money(s["cost"]), s["cost"]), (num(s["lines"]), s["lines"]), (num(s["commits"]), s["commits"]),
+                      (num(s["prs"]), s["prs"]), (num(sum(skills.values())), sum(skills.values())),
+                      (percent(x["passed"], x["counted"]), x["passed"] / x["counted"] if x["counted"] else -1),
+                      (s["last_day"] or "none", s["last_day"])])
+    return card("People", table([("Name", 0), ("Active days", 1), ("Sessions", 1), ("Prompts", 1), ("Estimate", 1),
+                                 ("Lines", 1), ("Commits", 1), ("PRs", 1), ("Skill uses", 1), ("Checks pass", 1),
+                                 ("Last active", 0)], cells),
+                "How much each person uses Claude Code. It does not measure how good or how hard the work was. Select "
+                "a column title to sort.", pad=False)
+
+
+def attention_card(rows, hyg, today):
+    """What a manager can act on: no data, no recent use, checks to fix."""
+    link = lambda u, q="": t('<a href="/person/{}{}">{}</a>', u["id"], q, u["name"])  # noqa: E731
+    on = [(u, s) for u, s in rows if u["active"]]
+    week = (datetime.date.fromisoformat(today) - datetime.timedelta(days=8)).isoformat()
+    groups = (("No usage in this range. Ask them to run the setup prompt.", [link(u) for u, s in on if not
+                                                                             s["last_day"]]),
+              ("No use in the last 7 days.", [link(u) for u, s in on if s["last_day"] and s["last_day"] < week]),
+              ("Setup checks to fix.", [t("{} ({})", link(u, "?view=hygiene"), len(hyg[u["id"]]["open"]))
+                                        for u, _ in on if hyg[u["id"]]["open"]]))
+    items = [t('<li class="mb-1"><b>{}</b> {}</li>', text, j(*[j(", " if i else "", x) for i, x in enumerate(names)]))
+             for text, names in groups if names]
+    return card("Needs attention", t('<ul class="mb-0 ps-3">{}</ul>', j(*items)) if items else
+                t('<p class="mb-0">Nothing: everyone is active, and no check fails.</p>'))
+
+
+def days_card(docs):
+    cells = []
+    for day, d in reversed(docs):
+        s = an.total([(day, d)])
+        cells.append([day] + [(num(s[k]), s[k]) for k in ("sessions", "prompts", "tool_calls")] +
+                     [(money(s["cost"]), s["cost"])] + [(num(s[k]), s[k]) for k in ("lines", "commits", "prs")] +
+                     [sum(s["skills"].values())])
+    return card("By day", table([("Day", 0), ("Sessions", 1), ("Prompts", 1), ("Tool calls", 1), ("Estimate", 1),
+                                 ("Lines", 1), ("Commits", 1), ("PRs", 1), ("Skill uses", 1)], cells), pad=False)
+
+
+def teams_card(rows):
+    """rows: [(team, people, active, totals, passed, counted)]"""
+    cells = [[t('<a href="/team/{}">{}</a>', x["id"], x["name"]), ("%d of %d" % (a, n), a),
+              (num(s["sessions"]), s["sessions"]), (num(s["prompts"]), s["prompts"]), (num(s["tokens"]), s["tokens"]),
+              (money(s["cost"]), s["cost"]), (num(s["commits"]), s["commits"]), (percent(p, c), p / c if c else -1)]
+             for x, n, a, s, p, c in rows]
+    return card("Teams", table([("Team", 0), ("Active people", 1), ("Sessions", 1), ("Prompts", 1), ("Tokens", 1),
+                                ("Estimate", 1), ("Commits", 1), ("Checks pass", 1)], cells), pad=False)
 
 
 # ------------------------------------------------------------------ hygiene
 
-def percent(p, c):
-    return "%d%%" % round(100.0 * p / c) if c else "–"
+def trend_chart(trend):
+    return row(chart("Checks that pass", "line", trend, "percent")) if any(v is not None for _, v in trend) else ""
 
 
-def hygiene_team(rows, trend, per):
+def hygiene_team(rows, trend):
     """rows: [(user, person_hygiene)]"""
     known = [(u, x) for u, x in rows if x["counted"]]
     p, c = sum(x["passed"] for _, x in known), sum(x["counted"] for _, x in known)
     head = tiles(tile("Checks that pass", percent(p, c), "newest report of each project"),
                  tile("People who report", "%d of %d" % (len(known), len(rows))),
                  tile("People with something to fix", sum(1 for _, x in known if x["open"])),
-                 tile("Fixed on the day it was found", sum(x["fixed"] for _, x in known), "in this range"))
+                 tile("Fixed the same day", sum(x["fixed"] for _, x in known), "in this range"))
     worst = an.failing([x for _, x in known])
-    names = {n: check_info(n) for n, _ in worst}
-    fails = t('<section class="card wide"><h3>What fails most</h3>{}</section>', t(
-        '<table><thead><tr><th>Check</th><th>Area</th><th class=n>People</th></tr></thead><tbody>{}</tbody></table>',
-        j(*[t("<tr><td>{}</td><td>{}</td><td class=n>{}</td></tr>", names[n]["title"], names[n]["area"], k)
-            for n, k in worst])) if worst else t('<p class="muted">{}</p>', "No failed checks." if known else
-                                                 "No reports yet. Reports arrive after people run the setup prompt."))
-    heads = j(*[t('<th class="ck"><abbr title="{}">{}</abbr></th>', check_info(n)["title"], n)
-                for n in range(1, CHECK_COUNT + 1)])
-    body = j(*[t('<tr><td><a href="/person/{}?view=hygiene">{}</a></td><td class=n>{}</td>{}<td>{}</td></tr>',
-                 u["id"], u["name"], percent(x["passed"], x["counted"]),
-                 j(*[t('<td class="ck">{}</td>', status(x["checks"].get(str(n)))) if x["counted"] else
-                     Raw('<td class="ck"></td>') for n in range(1, CHECK_COUNT + 1)]),
-                 when(x["last"]) if x["last"] else "no report yet") for u, x in rows])
-    key = j(*[t("<li value={}>{}</li>", n, check_info(n)["short"]) for n in range(1, CHECK_COUNT + 1)])
-    grid = t('<section class="card wide"><h3>Every check, by person</h3><div class="scroll"><table class="matrix">'
-             '<thead><tr><th>Name</th><th class=n>Pass</th>{}<th>Last report</th></tr></thead><tbody>{}</tbody>'
-             '</table></div><details><summary>What the numbers mean</summary><ol>{}</ol></details></section>',
-             heads, body, key)
-    return j(head, line_chart(trend, "Checks that pass, by day"), fails, grid) if per else j(head, fails)
+    fails = card("What fails most", table([("Check", 0), ("Area", 0), ("People", 1)], [
+        [check_info(n)["title"], check_info(n)["area"], k] for n, k in worst]), pad=False) if worst else card(
+            "What fails most", t('<p class="mb-0">{}</p>', "No failed checks." if known else
+                                 "No reports yet. They arrive after people run the setup prompt."))
+    heads = [("Name", 0), ("Pass", 1)] + [(t('<abbr title="{}">{}</abbr>', check_info(n)["title"], n), 0)
+                                          for n in range(1, CHECK_COUNT + 1)] + [("Last report", 0)]
+    cells = [[t('<a href="/person/{}?view=hygiene">{}</a>', u["id"], u["name"]),
+              (percent(x["passed"], x["counted"]), x["passed"] / x["counted"] if x["counted"] else -1)] +
+             [status(x["checks"].get(str(n)), True) if x["counted"] else "" for n in range(1, CHECK_COUNT + 1)] +
+             [when(x["last"]) if x["last"] else "none"] for u, x in rows]
+    key = j(*[t("<li>{}</li>", check_info(n)["short"]) for n in range(1, CHECK_COUNT + 1)])
+    grid = card("Every check, by person", j(table(heads, cells), t(
+        '<details class="card-body"><summary>What the numbers mean</summary><ol>{}</ol></details>', key)), pad=False)
+    return j(head, trend_chart(trend), row(fails, grid))
 
 
 def hygiene_person(x, trend, own):
     if not x["projects"]:
-        text = "No hygiene report yet. "
-        return t('<section class="card wide"><p>{}{}</p></section>', text,
-                 t('<a href="/setup">Set up this machine</a> to run the checks.') if own else "")
-    head = tiles(tile("Checks that pass", percent(x["passed"], x["counted"]), "newest report of each project"),
-                 tile("Projects checked", len(x["projects"])), tile("Checks to fix", len(x["open"])),
-                 tile("Fixed on the day it was found", x["fixed"], "in this range"),
+        return row(card("", t("<p class='mb-0'>No hygiene report yet. {}</p>", t(
+            '<a href="/setup">Set up this machine</a> to run the checks.') if own else "")))
+    head = tiles(tile("Checks that pass", percent(x["passed"], x["counted"]), "newest report of %d project%s" % (
+        len(x["projects"]), "" if len(x["projects"]) == 1 else "s")), tile("Checks to fix", len(x["open"])),
+                 tile("Fixed the same day", x["fixed"], "in this range"),
                  tile("Setup level", x["level"], ("nothing yet", "instructions", "skills", "agents")[x["level"]]))
     todo = ""
     if x["open"]:
         how = ("Open Claude Code in the project. Claude offers these fixes in the first session of the day. To start "
-               "now, paste a fix below.") if own else "The fix that Claude offers this person for each check:"
-        items = [check_info(n) for n in x["open"]]
-        todo = t('<section class="card wide"><h3>To fix</h3><p>{}</p>{}</section>', how, j(*[
-            t('<details class="fix"><summary>{} {} <span class="muted">{}</span></summary><p class="copy" '
-              'data-copy>{}</p><p class="muted">Why: {}</p></details>', status("failed"), i["title"],
+               "now, open a check below and paste its text into Claude Code.") if own else \
+            "The fix that Claude offers this person for each check:"
+        todo = card("To fix", j(*[
+            t('<details class="fix"><summary>{} {} <span class="text-secondary">{}</span></summary><p class="copy" '
+              'data-copy>{}</p><p class="text-secondary mt-2">Why: {}</p></details>', status("failed", True), i["title"],
               ", ".join(d["project"] for d in x["projects"]
                         if d["last"]["checks"].get(str(i["n"])) == "failed")[:200], i["fix"], i["source"])
-            for i in items]))
-    per = j(*[t('<details class="proj"><summary><b>{}</b> {} of {} pass <span class="muted">{}</span></summary>'
-                '<table><tbody>{}</tbody></table></details>', d["project"], *an.report_score(d["last"]),
-                when(d["last"]["at"]), j(*[t("<tr><td>{}</td><td>{}</td></tr>",
-                                              status(d["last"]["checks"].get(str(n))), check_info(n)["title"])
-                                           for n in range(1, CHECK_COUNT + 1)])) for d in x["projects"]])
-    return j(head, line_chart(trend, "Checks that pass, by day"), todo,
-             t('<section class="card wide"><h3>Projects</h3>{}</section>', per))
+            for i in [check_info(n) for n in x["open"]]]), how)
+    per = j(*[t('<details class="fix"><summary><b>{}</b> {} of {} pass <span class="text-secondary">{}</span></summary>'
+                '{}</details>', d["project"], *an.report_score(d["last"]), when(d["last"]["at"]),
+                table([("Result", 0), ("Check", 0)], [[status(d["last"]["checks"].get(str(n))), check_info(n)["title"]]
+                                                      for n in range(1, CHECK_COUNT + 1)], sort=False))
+              for d in x["projects"]])
+    return j(head, row(todo, card("Projects", per)), trend_chart(trend))
 
 
 # ------------------------------------------------------------------ setup, account, people
@@ -415,87 +513,74 @@ def setup(me, csrf, base, code=None, machines=()):
         box = t('<p>Open Claude Code in one of your projects and paste this prompt. The code in it works once, for one '
                 'hour.</p><pre class="copy" data-copy>{}</pre>', setup_prompt(base, code))
     else:
-        box = t('<form method="post" action="/setup">{}<button>Make my setup prompt</button></form>', hidden(csrf))
+        box = t('<form method="post" action="/setup">{}{}</form>', hidden(csrf), button("Make my setup prompt"))
     has = t("<p>You are connected on {} machine{}. Use a new prompt for another machine, or to update this one.</p>",
             len(machines), "" if len(machines) == 1 else "s") if machines else ""
-    return page("Set up", t(
-        '<section class="narrow wide2"><h1>Set up your machine</h1><p>One prompt does everything: it runs all {} '
-        'hygiene checks, offers the fixes, and turns on the daily check and usage tracking.</p>{}{}'
-        '<h2>What it reports</h2><ul><li>Which checks pass or fail, for each project by name.</li><li>The names of '
-        'skills, subagents and MCP tools you use, and counts per session: prompts, tool calls, lines, commits, pull '
-        'requests and tokens.</li><li>Never your prompts, text, commands, file contents or paths.</li></ul>'
+    return narrow("Set up", t(
+        '<h1>Set up your machine</h1><p>One prompt does everything: it runs all {} hygiene checks, offers the fixes, '
+        'and turns on the daily check and usage tracking.</p>{}{}'
+        '<h2 class="mt-4">What it reports</h2><ul><li>Which checks pass or fail, for each project by name.</li><li>The '
+        'names of skills, subagents and MCP tools you use, and counts per session: prompts, tool calls, lines, commits, '
+        'pull requests and tokens.</li><li>Never your prompts, text, commands, file contents or paths.</li></ul>'
         '<p>You, the managers of your team and the admins can see your numbers, by name.</p>'
-        '<h2>Switch it off</h2><p>To stop all reporting from a machine, run:</p>'
-        '<pre class="copy" data-copy>touch ~/.claude/usage-tracking/off</pre></section>', CHECK_COUNT, has, box),
-        me, csrf, active="/setup")
+        '<h2 class="mt-4">Switch it off</h2><p>To stop all reporting from a machine, run:</p>'
+        '<pre class="copy" data-copy>touch ~/.claude/usage-tracking/off</pre>', CHECK_COUNT, has, box),
+        me, csrf, active="/setup", wide=True)
 
 
 def account(me, csrf, machines, flash=""):
-    rows = j(*[t('<tr><td>{}</td><td>connected {}</td><td><form method="post" action="/account/revoke">{}'
-                 '<input type="hidden" name="id" value="{}"><button class="link">Disconnect</button></form></td></tr>',
-                 {"Darwin": "Mac"}.get(m["os"], m["os"]), datetime.date.fromtimestamp(m["created"]).isoformat(),
-                 hidden(csrf), m["id"]) for m in machines])
-    return page("Account", t(
-        '<section class="narrow"><h1>{}</h1><p class="muted">{} · {}</p><h2>Machines</h2>{}<h2>Change your password'
-        '</h2><form method="post" action="/account/password">{}{}{}<button>Change password</button></form></section>',
-        me["name"], me["email"], me["role"], t("<table><tbody>{}</tbody></table>", rows) if machines else
-        t('<p>No machine is connected. <a href="/setup">Set one up</a>.</p>'), hidden(csrf),
+    rows = [[{"Darwin": "Mac"}.get(m["os"], m["os"]),
+             "connected " + datetime.date.fromtimestamp(m["created"]).isoformat(),
+             t('<form method="post" action="/account/revoke">{}<input type="hidden" name="id" value="{}">{}</form>',
+               hidden(csrf), m["id"], button("Disconnect", "btn-sm"))] for m in machines]
+    return narrow("Account", t(
+        '<h1>{}</h1><p class="text-secondary">{} · {}</p><h2 class="mt-4">Machines</h2>{}<h2 class="mt-4">Change your '
+        'password</h2><form method="post" action="/account/password">{}{}{}{}</form>',
+        me["name"], me["email"], me["role"], table([("Machine", 0), ("Since", 0), ("", 0)], rows, sort=False)
+        if machines else t('<p>No machine is connected. <a href="/setup">Set one up</a>.</p>'), hidden(csrf),
         field("Current password", "current", "password", "", 'autocomplete="current-password"'),
         field("New password", "password", "password", "", 'minlength="12" autocomplete="new-password"',
-              "At least 12 characters. You are signed out everywhere.")), me, csrf, flash)
+              "At least 12 characters. You are signed out everywhere."), button("Change password")), me, csrf, flash)
 
 
-def people(me, csrf, everyone, teams, flash="", link=None):
+def people(me, csrf, everyone, teams, company=(), flash="", link=None):
     names = {x["id"]: x["name"] for x in teams}
     admin = me["role"] == "admin"
-    show = t('<div class="card"><p>{}</p><pre class="copy" data-copy>{}</pre></div>', *link) if link else ""
+    show = row(card("", t('<p>{}</p><pre class="copy" data-copy>{}</pre>', *link))) if link else ""
     team_opts = [("", "No team")] + [(x["id"], x["name"]) for x in teams]
     roles = [("member", "Member"), ("manager", "Manager of the team"), ("admin", "Admin (sees all teams)")]
-    invite = t('<section class="card"><h2>Invite someone</h2><form method="post" action="/people/invite">{}{}{}{}'
-               '<button>Make an invite link</button></form><p class="muted">You send the link yourself. It works once, '
-               'for 7 days.</p></section>', hidden(csrf), field("Name", "name"), field("Work email", "email", "email"),
-               j(select("Role", "role", roles), select("Team", "team", team_opts)) if admin else
-               t("<p>They join {} as a member.</p>", names.get(me["team"], "your team")))
-    team_box = t('<section class="card"><h2>Teams</h2>{}<form method="post" action="/teams/add">{}{}'
-                 '<button>Add team</button></form></section>', j(*[
-                     t('<form method="post" action="/teams/edit" class="row">{}<input type="hidden" name="id" '
-                       'value="{}"><input name="name" value="{}" aria-label="Team name" required>'
-                       '<button name="do" value="rename" class="quiet">Rename</button>'
-                       '<button name="do" value="delete" class="quiet">Delete</button></form>',
-                       hidden(csrf), x["id"], x["name"]) for x in teams]),
-                 hidden(csrf), field("New team", "name")) if admin else ""
-    rows = []
+    invite = card("Invite someone", t(
+        '<form method="post" action="/people/invite">{}{}{}{}{}</form>', hidden(csrf), field("Name", "name"),
+        field("Work email", "email", "email"), j(select("Role", "role", roles), select("Team", "team", team_opts))
+        if admin else t("<p>They join {} as a member.</p>", names.get(me["team"], "your team")),
+        button("Make an invite link")), "You send the link yourself. It works once, for 7 days.", "col-lg-6")
+    team_box = card("Teams", t('{}<form method="post" action="/teams/add">{}{}{}</form>', j(*[
+        t('<form method="post" action="/teams/edit" class="input-group mb-2">{}<input type="hidden" name="id" value="{}">'
+          '<input class="form-control" name="name" value="{}" aria-label="Team name" required>{}{}</form>', hidden(csrf),
+          x["id"], x["name"], button("Rename", "", 'name="do" value="rename"'),
+          button("Delete", "", 'name="do" value="delete"')) for x in teams]), hidden(csrf), field("New team", "name"),
+        button("Add team")), "", "col-lg-6") if admin else ""
+    company_box = card("Company skills", t(
+        '<form method="post" action="/people/company">{}<label class="mb-3 d-block"><span class="form-label">Plugin or '
+        'skill names, with a comma between them</span><textarea class="form-control" name="names" rows="2">{}</textarea>'
+        '<span class="form-hint">For a plugin, write the part before the colon: "acme" covers acme:deploy. Skills in a '
+        "project's .claude folder already count as company.</span></label>{}</form>", hidden(csrf), ", ".join(company),
+        button("Save")), "These count as Company in every report, also for past days.") if admin else ""
+    cells = []
     for u in everyone:
-        edit = ""
-        if admin:
-            edit = t('<td><details><summary>Edit</summary><form method="post" action="/people/edit">{}'
-                     '<input type="hidden" name="id" value="{}">{}{}{}<button>Save</button></form>'
-                     '<form method="post" action="/people/reset">{}<input type="hidden" name="id" value="{}">'
-                     '<button class="quiet">Make a new-password link</button></form>'
-                     '<form method="post" action="/people/erase">{}<input type="hidden" name="id" value="{}">'
-                     '<label class="field"><span>To delete this person and all their data, type their email</span>'
-                     '<input name="confirm" autocomplete="off" required></label><button class="danger">Delete for good'
-                     '</button></form></details></td>', hidden(csrf), u["id"], select("Role", "role", roles, u["role"]),
-                     select("Team", "team", team_opts, u["team"]),
-                     select("Access", "active", [("1", "On"), ("", "Off")], "1" if u["active"] else ""),
-                     hidden(csrf), u["id"], hidden(csrf), u["id"])
-        rows.append(t('<tr><td><a href="/person/{}">{}</a><br><span class="muted">{}</span></td><td>{}</td><td>{}</td>'
-                      '<td>{}</td>{}</tr>', u["id"], u["name"], u["email"], names.get(u["team"], "–"), u["role"],
-                      "on" if u["active"] else "off", edit))
-    table = t('<section class="card wide"><h2>People</h2><div class="scroll"><table><thead><tr><th>Name</th>'
-              '<th>Team</th><th>Role</th><th>Access</th>{}</tr></thead><tbody>{}</tbody></table></div></section>',
-              Raw("<th></th>") if admin else "", j(*rows))
-    return page("People", t('<h1>People</h1>{}<div class="grid2">{}{}{}</div>', show, invite, team_box, table),
-                me, csrf, flash, "/people")
-
-
-def teams_table(rows):
-    """rows: [(team, people, active, totals, passed, counted)]"""
-    body = j(*[t('<tr><td><a href="/team/{}">{}</a></td><td class=n>{} of {}</td><td class=n>{}</td><td class=n>{}</td>'
-                 '<td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td></tr>', x["id"],
-                 x["name"], a, n, num(s["sessions"]), num(s["prompts"]), num(s["tokens"]), money(s["cost"]),
-                 num(s["commits"]), percent(p, c)) for x, n, a, s, p, c in rows])
-    return t('<section class="card wide"><h3>Teams</h3><div class="scroll"><table><thead><tr><th>Team</th>'
-             '<th class=n>Active people</th><th class=n>Sessions</th><th class=n>Prompts</th><th class=n>Tokens</th>'
-             '<th class=n>Estimate</th><th class=n>Commits</th><th class=n>Checks that pass</th></tr></thead><tbody>{}'
-             '</tbody></table></div></section>', body)
+        edit = t('<details><summary>Edit</summary><div class="edit"><form method="post" action="/people/edit">{}'
+                 '<input type="hidden" name="id" value="{}">{}{}{}{}</form>'
+                 '<form method="post" action="/people/reset" class="my-3">{}<input type="hidden" name="id" value="{}">{}'
+                 '</form><form method="post" action="/people/erase">{}<input type="hidden" name="id" value="{}">{}{}'
+                 '</form></div></details>', hidden(csrf), u["id"], select("Role", "role", roles, u["role"]),
+                 select("Team", "team", team_opts, u["team"]),
+                 select("Access", "active", [("1", "On"), ("", "Off")], "1" if u["active"] else ""), button("Save"),
+                 hidden(csrf), u["id"], button("Make a new-password link", ""), hidden(csrf), u["id"],
+                 field("To delete this person and all their data, type their email", "confirm", "text", "",
+                       'autocomplete="off"'), button("Delete for good", "btn-outline-danger")) if admin else ""
+        cells.append([t('<a href="/person/{}">{}</a><div class="text-secondary">{}</div>', u["id"], u["name"],
+                        u["email"]), names.get(u["team"], "–"), u["role"], "on" if u["active"] else "off"] +
+                     ([edit] if admin else []))
+    heads = [("Name", 0), ("Team", 0), ("Role", 0), ("Access", 0)] + ([("", 0)] if admin else [])
+    return page("People", j(t('<h1 class="page-title mb-3">People</h1>'), show, row(
+        card("", table(heads, cells, sort=False), pad=False), invite, team_box, company_box)), me, csrf, flash, "/people")

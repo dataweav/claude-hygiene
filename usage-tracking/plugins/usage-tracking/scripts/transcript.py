@@ -23,7 +23,7 @@ COMMIT_RE = re.compile(r"git(?:\s+(?:-[Cc]\s+" + _WORD + r"|--[a-z][a-z-]*(?:=" 
 NOT_TOOLS = ("SubagentHandback",)  # bookkeeping entries of Claude Code, not calls a person or Claude made
 PR_RE = re.compile(r"gh\s+pr\s+create(?:\s|\Z)")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-NOT_PROMPT = ("<command-", "<local-command", "<bash-", "[Request interrupted")
+NOT_PROMPT = ("<command-", "<local-command", "<bash-", "[Request interrupted", "<task-notification")
 
 
 def stable_wait_ms(env):
