@@ -97,7 +97,7 @@ def run_job(payload, env=None):
             os.chmod(ctx["local_file"], 0o600)
         except OSError:
             pass
-    send.send_payload({"mode": ctx["mode"], "host": ctx["host"], "key": ctx["key"],
+    send.send_payload({"mode": ctx["mode"], "dest": ctx["dest"], "host": ctx["host"], "key": ctx["key"],
                        "capture_path": ctx["capture_path"], "dry_run_file": ctx["dry_run_file"],
                        "data_dir": ctx["data_dir"], "user_dir": ctx["user_dir"], "debug": debug,
                        "events": events})

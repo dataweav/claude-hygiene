@@ -13,11 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: E402
 
 MAX_READ_BYTES = 50 * 1024 * 1024
-MAX_SUBAGENT_FILES = 50
+MAX_SUBAGENT_FILES = 200
 PARSE_SECONDS = 20
 SID_PATH_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 ENV_WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=\S*\s+")
-COMMIT_RE = re.compile(r"git(?:\s+-[Cc]\s+\S+)?\s+commit(?:\s|\Z)")
+_WORD = r"""(?:"[^"]*"|'[^']*'|[^\s"'])+"""
+# Any number of git's own flags may come before `commit`: -c name=value, -C dir, --no-pager.
+COMMIT_RE = re.compile(r"git(?:\s+(?:-[Cc]\s+" + _WORD + r"|--[a-z][a-z-]*(?:=" + _WORD + r")?))*\s+commit(?:\s|\Z)")
+NOT_TOOLS = ("SubagentHandback",)  # bookkeeping entries of Claude Code, not calls a person or Claude made
 PR_RE = re.compile(r"gh\s+pr\s+create(?:\s|\Z)")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 NOT_PROMPT = ("<command-", "<local-command", "<bash-", "[Request interrupted")
@@ -54,7 +57,8 @@ def safe_transcript(path, env):
 
 
 def subagent_files(real, session_id):
-    """Exactly dirname(transcript)/<session_id>/subagents/*.jsonl: regular files, no symlinks, at most 50."""
+    """dirname(transcript)/<session_id>/subagents/*.jsonl, then subagents/workflows/<run>/*.jsonl.
+    Regular files, no symlinks, at most MAX_SUBAGENT_FILES."""
     out = []
     try:
         if not SID_PATH_RE.match(session_id):
@@ -63,12 +67,17 @@ def subagent_files(real, session_id):
         for part in (os.path.join(os.path.dirname(real), session_id), d):
             if os.path.islink(part) or not os.path.isdir(part):
                 return out
-        for name in sorted(os.listdir(d)):
-            if len(out) >= MAX_SUBAGENT_FILES:
-                break
-            p = os.path.join(d, name)
-            if name.endswith(".jsonl") and stat.S_ISREG(os.lstat(p).st_mode):
-                out.append(p)
+        dirs, runs = [d], os.path.join(d, "workflows")
+        if os.path.isdir(runs) and not os.path.islink(runs):
+            dirs += [p for p in (os.path.join(runs, n) for n in sorted(os.listdir(runs)))
+                     if os.path.isdir(p) and not os.path.islink(p)]
+        for folder in dirs:
+            for name in sorted(os.listdir(folder)):
+                if len(out) >= MAX_SUBAGENT_FILES:
+                    return out
+                p = os.path.join(folder, name)
+                if name.endswith(".jsonl") and stat.S_ISREG(os.lstat(p).st_mode):
+                    out.append(p)
     except Exception:
         pass
     return out
@@ -193,7 +202,7 @@ class _State:
 
     def tool_use(self, b):
         name = b.get("name")
-        if not isinstance(name, str):
+        if not isinstance(name, str) or name in NOT_TOOLS:
             return
         tid = b.get("id")
         if isinstance(tid, str):

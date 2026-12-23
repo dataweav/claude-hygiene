@@ -8,5 +8,7 @@ if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
     exit 0
   fi
 fi
-python3 "$(dirname "$0")/track.py" 2>/dev/null
+script=track.py
+[ "${1:-}" = "daily" ] && script=daily.py && set -- hook  # only the web app setup adds this entry
+python3 "$(dirname "$0")/$script" "$@" 2>/dev/null
 exit 0

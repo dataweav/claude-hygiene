@@ -31,3 +31,9 @@ jobs:
       # (bash edition, run with a PATH that holds only the tools it is allowed to call).
       - name: Run the tests
         run: python3 -m unittest discover -s tests
+      - name: Run the usage tracking tests
+        run: python3 -m unittest discover -s tests
+        working-directory: usage-tracking
+      - name: Run the web app tests
+        run: python3 -m unittest discover -s tests
+        working-directory: webapp
