@@ -16,7 +16,7 @@ def h12(text):
 
 def common(**over):
     d = {"team": "platform", "project": "billing-api", "session_id": "sess-0001",
-         "identity_mode": "hashed:config_email", "plugin_version": "0.4.0", "os": OS, "remote": False,
+         "identity_mode": "hashed:config_email", "plugin_version": "0.4.1", "os": OS, "remote": False,
          "in_subagent": False, "$lib": "claude-usage-tracking", "$geoip_disable": True}
     d.update(over)
     return d

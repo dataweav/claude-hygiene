@@ -73,3 +73,6 @@ Academy for owners:
 1. Open `rolepack/START.md` and paste its block into Claude Code.
 2. Add one sentence, such as "I want an agent that prepares my Monday status report from last week's tickets".
 3. Claude first says whether you need an agent at all. If you do, it drafts a plan and asks at most 3 questions.
+4. To add a sub-agent next to the agents you have, use `rolepack/ADD.md`.
+
+The web app has all of these as guides at `/guides`, with a copy button for each prompt.

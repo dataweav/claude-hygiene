@@ -1,6 +1,8 @@
 """Routes. handle(request) -> Response has no web framework and no AWS in it; lambda_handler and local.py wrap it."""
 import base64
 import csv
+import datetime
+import gzip
 import hmac
 import io
 import json
@@ -14,14 +16,19 @@ from urllib.parse import parse_qs, urlparse
 
 from . import accounts as ac
 from . import analytics as an
+from . import guides
 from . import ingest, vendor, views
 from .store import Conflict
 
 MAX_BODY = 2 * 1024 * 1024
+STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 CSP = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; "
        "base-uri 'none'; frame-ancestors 'none'")
 CLIENT_SCRIPTS = ("common", "identity", "send", "skills", "summary", "summary_schema", "track", "transcript",
                   "usagectl", "webapp", "installer")
+
+
+_zipped = {}  # static files, compressed once per process
 
 
 class Request:
@@ -71,6 +78,8 @@ def client_zip():
     entry = json.loads(json.dumps(hooks["hooks"]["SessionStart"][0]["hooks"][0]))
     entry.update({"args": entry["args"] + ["daily"], "timeout": 10})
     hooks["hooks"]["SessionStart"][0]["hooks"].append(entry)
+    # Stop runs after each answer, so that a session that stays open for days still reports its counts.
+    hooks["hooks"]["Stop"] = json.loads(json.dumps(hooks["hooks"]["UserPromptExpansion"]))
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name in [m + ".py" for m in CLIENT_SCRIPTS] + ["hook.sh", "hygiene_check.py", "daily.py"]:
@@ -150,7 +159,7 @@ class App:
     def web(self, r):
         p, get = r.path, r.method in ("GET", "HEAD")
         if get and p.startswith("/static/"):
-            return self.static(p[8:])
+            return self.static(r, p[8:])
         if get and p == "/setup.py":
             with open(os.path.join(vendor.CLIENT, "setup.py"), encoding="utf-8") as f:
                 return Response(f.read(), kind="text/x-python; charset=utf-8")
@@ -174,6 +183,10 @@ class App:
             return self.one_time(r, get, *m.groups())
 
         me, csrf = ac.session(self.store, r.cookies.get(self.cookie, ""))
+        if get and (p == "/guides" or p.startswith("/guides/")):  # open to all: they hold no data
+            body = guides.page(p[8:], me, csrf or "")
+            if body:
+                return Response(body)
         if not me:
             return Response(views.login()) if get and p in ("/", "/login") else go("/login")
         if get:
@@ -183,13 +196,19 @@ class App:
             return Response(views.simple("Not allowed", "This form is out of date. Load the page again."), 403)
         return self.actions(r, me, csrf, f)
 
-    def static(self, name):
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", name)
-        if not re.fullmatch(r"[a-z]+\.(css|js)", name) or not os.path.isfile(path):
+    def static(self, r, name):
+        path = os.path.join(STATIC, name)
+        if not re.fullmatch(r"[a-z]+\.(css|js)|LICENSES\.txt", name) or not os.path.isfile(path):
             return Response("not found", 404, "text/plain")
         with open(path, "rb") as f:
-            return Response(f.read(), kind=mimetypes.guess_type(name)[0] + "; charset=utf-8",
-                            headers={"Cache-Control": "public, max-age=300"})
+            data = f.read()
+        heads = {"Cache-Control": "public, max-age=3600", "Vary": "Accept-Encoding"}
+        if "gzip" in r.headers.get("accept-encoding", ""):
+            if name not in _zipped:
+                _zipped[name] = gzip.compress(data)
+            data = _zipped[name]
+            heads["Content-Encoding"] = "gzip"
+        return Response(data, kind=mimetypes.guess_type(name)[0] + "; charset=utf-8", headers=heads)
 
     def one_time(self, r, get, kind, tok):
         """First admin, invite and new-password links. Opening a link does not use it up; the form does."""
@@ -270,40 +289,61 @@ class App:
                                                         'not exist, or you do not have access to it.</p></section>'),
                                    me, csrf), 404)
 
+    def _load(self, people, n):
+        """(days, {uid: usage docs}, {uid: usage docs of the period before}, {uid: hygiene docs})"""
+        days, before = an.periods(n)
+        data = an.load_many(self.store, [u["id"] for u in people], before + days)
+        now, was = {}, {}
+        for uid, (docs, _) in data.items():
+            now[uid] = [d for d in docs if d[0] >= days[0]]
+            was[uid] = [d for d in docs if d[0] < days[0]]
+        return days, now, was, {uid: d[1] for uid, d in data.items()}
+
+    def company(self):
+        return (self.store.get("SETTINGS", "company") or {}).get("names", [])
+
     def person(self, r, me, csrf, who, path):
         view, n, metric = self._view_args(r)
-        days = an.date_range(n)
-        docs, hyg = an.load_many(self.store, [who["id"]], days)[who["id"]]
+        days, now, was, hyg = self._load([who], n)
+        docs, own = now[who["id"]], me["id"] == who["id"]
         if r.path.endswith(".csv"):
-            return self.csv([who], {who["id"]: docs}, days)
-        hyg_in = [d for d in hyg if d["day"] >= days[0]]
+            return self.csv([who], now, days)
+        s, hyg = an.total(docs), hyg[who["id"]]
         team = self.store.get("TEAMS", who["team"]) if who["team"] else None
-        head = views.t('<h1>{}</h1><p class="muted">{}{}</p>{}', who["name"], team["name"] if team else "No team",
-                       "" if me["id"] == who["id"] else " · " + who["email"], views.filters(path, view, n, metric))
+        sub = views.j(team["name"] if team else "No team", "" if own else " · " + who["email"], " · ", views.fresh(s["last_at"]))
+        head = views.report_head(who["name"], sub, path, view, n, metric)
+        x = an.person_hygiene([d for d in hyg if d["day"] >= days[0]])
         if view == "hygiene":
-            body = views.hygiene_person(an.person_hygiene(hyg_in), an.hygiene_trend([hyg], days), me["id"] == who["id"])
+            body = views.hygiene_person(x, an.hygiene_trend([hyg], days), own)
+        elif not docs:
+            body = views.row(views.card("", views.t('<p class="mb-0">No usage in this range. {}</p>', views.t(
+                '<a href="/setup">Set up your machine</a> to start.') if own else
+                "This person has not set up a machine, or did not use it.")))
         else:
-            s = an.total(docs)
-            body = views.j(views.usage_tiles(s), views.bar_chart(an.series([docs], days, metric), metric,
-                                                                 dict(an.METRICS)[metric]), views.usage_details(s))
-            if not docs:
-                hint = views.t('<section class="card wide"><p>No usage in this range. {}</p></section>',
-                               views.t('<a href="/setup">Set up your machine</a> to start.')
-                               if me["id"] == who["id"] else "This person has not set up a machine, or did not use it.")
-                body = views.j(hint, body)
+            todo = views.t('<div class="alert alert-warning">{} setup check{} to fix. <a href="{}?view=hygiene">See the '
+                           'fixes</a></div>', len(x["open"]), "" if len(x["open"]) == 1 else "s", path) \
+                if x["open"] else ""
+            body = views.j(todo, views.usage_tiles(s, an.total(was[who["id"]])),
+                           self._chart([docs], days, metric, path, n), views.usage_details(s, self.company()),
+                           views.row(views.days_card(docs)))
         return Response(views.page(who["name"], views.j(head, body), me, csrf, active=path))
+
+    def _chart(self, docs, days, metric, path, n):
+        return views.row(views.chart(dict(an.METRICS)[metric] + " per day", "bar", an.series(docs, days, metric),
+                                     "money" if metric == "cost" else "number",
+                                     tools=views.metric_picker(path, n, metric)))
 
     def group(self, r, me, csrf, path, title, people, org=False):
         view, n, metric = self._view_args(r)
-        days = an.date_range(n)
-        data = an.load_many(self.store, [u["id"] for u in people], days)
+        days, now, was, hygs = self._load(people, n)
         if r.path.endswith(".csv"):
-            return self.csv(people, {k: v[0] for k, v in data.items()}, days)
-        totals = {uid: an.total(d[0]) for uid, d in data.items()}
-        hyg = {uid: an.person_hygiene([x for x in d[1] if x["day"] >= days[0]]) for uid, d in data.items()}
-        count = "%d %s" % (len(people), "person" if len(people) == 1 else "people")
-        head = views.t('<h1>{}</h1><p class="muted">{}</p>{}', title, count, views.filters(path, view, n, metric))
-        teams_box = ""
+            return self.csv(people, now, days)
+        totals = {uid: an.total(d) for uid, d in now.items()}
+        hyg = {uid: an.person_hygiene([x for x in d if x["day"] >= days[0]]) for uid, d in hygs.items()}
+        s = an.merge(totals.values())
+        sub = views.j("%d %s" % (len(people), "person" if len(people) == 1 else "people"), " · ", views.fresh(s["last_at"]))
+        head = views.report_head(title, sub, path, view, n, metric)
+        teams = ""
         if org:
             rows = []
             for x in ac.teams(self.store):
@@ -311,19 +351,19 @@ class App:
                 rows.append((x, len(ids), sum(1 for i in ids if totals[i]["active_days"]),
                              an.merge([totals[i] for i in ids]), sum(hyg[i]["passed"] for i in ids),
                              sum(hyg[i]["counted"] for i in ids)))
-            teams_box = views.teams_table(rows) if rows else views.t(
-                '<section class="card wide"><p>No teams yet. <a href="/people">Add a team and invite people</a>.</p>'
-                '</section>')
+            teams = views.teams_card(rows) if rows else ""
         if view == "hygiene":
-            body = views.hygiene_team([(u, hyg[u["id"]]) for u in people],
-                                      an.hygiene_trend([d[1] for d in data.values()], days), True)
+            body = views.hygiene_team([(u, hyg[u["id"]]) for u in people], an.hygiene_trend(hygs.values(), days))
         else:
-            s = an.merge(totals.values())
-            active = sum(1 for x in totals.values() if x["active_days"])
-            body = views.j(views.usage_tiles(s, (active, len(people))),
-                           views.bar_chart(an.series([d[0] for d in data.values()], days, metric), metric,
-                                           dict(an.METRICS)[metric]), teams_box,
-                           views.members_table([(u, totals[u["id"]]) for u in people], metric), views.usage_details(s))
+            old = {uid: an.total(d) for uid, d in was.items()}
+            count = lambda ts: sum(1 for x in ts.values() if x["active_days"])  # noqa: E731
+            rows = [(u, totals[u["id"]]) for u in people]
+            today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+            body = views.j(views.usage_tiles(s, an.merge(old.values()), (count(totals), count(old), len(people))),
+                           views.row(views.attention_card(rows, hyg, today)),
+                           self._chart(now.values(), days, metric, path, n),
+                           views.row(views.members_card(rows, hyg, metric), teams),
+                           views.usage_details(s, self.company(), True))
         return Response(views.page(title, views.j(head, body), me, csrf, active=path))
 
     def csv(self, people, docs, days):
@@ -346,7 +386,7 @@ class App:
 
     def people(self, me, csrf, flash="", link=None):
         everyone = [u for u in ac.users(self.store) if me["role"] == "admin" or ac.can_see_user(me, u)]
-        return Response(views.people(me, csrf, everyone, ac.teams(self.store), flash, link))
+        return Response(views.people(me, csrf, everyone, ac.teams(self.store), self.company(), flash, link))
 
     # ------------------------------------------------------------ forms
 
@@ -371,6 +411,12 @@ class App:
             return self.people(me, csrf, link=("Send this link to %s. It works once, for 7 days." % f["name"],
                                                "%s/invite/%s" % (self.base, tok)))
         if me["role"] == "admin":
+            if p == "/people/company":
+                names = sorted({x.strip() for x in f.get("names", "").split(",") if x.strip()})
+                if len(names) > 200 or any(vendor.common.clean_name(x) != x for x in names):
+                    raise ac.Problem("Use plugin or skill names without spaces, with a comma between them.")
+                s.put("SETTINGS", "company", {"names": names})
+                return self.people(me, csrf, "Saved.")
             other = ac.user(s, f.get("id", "")) if p.startswith("/people/") else None
             if p == "/teams/add":
                 ac.add_team(s, f.get("name"))

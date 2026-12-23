@@ -30,6 +30,27 @@ If a person moves to the web app, their usage goes there and no longer goes to P
 
 To stop all reporting from a machine, run `touch ~/.claude/usage-tracking/off`. To remove the setup, download `/setup.py` from the web app and run it with `--uninstall`. An admin can delete all data of a person on the People page.
 
+Counts arrive while a session runs, at most once a minute, and again when it ends. Nothing is counted twice.
+
+## Whose skills
+
+Each skill in a report has one of these kinds:
+
+| Kind | What it means |
+|---|---|
+| Company | A skill in a project's `.claude` folder, or one that the admin listed under "Company skills" on the People page |
+| Personal | A skill in the person's own `~/.claude` folder, also when somebody else wrote it |
+| Third-party plugin | A skill from an installed plugin |
+| Built in or other | Part of Claude Code, or not found on the machine |
+
+## Guides
+
+`/guides` holds step by step guides for people who do not write code. They open without an account and show no data. The text is in `hygieneweb/guides.py`. The prompts come from the files in `rolepack/`, so there is one copy of each.
+
+## Libraries
+
+The pages use Tabler (layout), Chart.js (charts) and sortable-tablesort (tables). The files are in `hygieneweb/static/`, with their licenses in `LICENSES.txt`, so the browser loads nothing from another site.
+
 ## Deploy
 
 The app is one AWS Lambda function with a public address and one DynamoDB table. The app does its own sign-in.

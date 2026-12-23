@@ -56,7 +56,8 @@ def build_summary(hi, job, ctx, env, debug=False):
 
 
 def run_job(payload, env=None):
-    """SessionEnd in the child: session_ended, then the summary. Never raises."""
+    """SessionEnd in the child: session_ended, then the summary. Never raises.
+    With "part" the session goes on (Stop hook): only the counts since the last summary are sent."""
     import send
     env = os.environ if env is None else env
     job = payload.get("job") if isinstance(payload.get("job"), dict) else {}
@@ -73,7 +74,7 @@ def run_job(payload, env=None):
     if isinstance(job.get("agent_type"), str):
         hi["agent_type"] = job["agent_type"]
     ts = common._now()
-    events = [common.wrap_event(n, p, ctx, ts) for n, p in common.build_events(hi, ctx)]
+    events = [] if job.get("part") else [common.wrap_event(n, p, ctx, ts) for n, p in common.build_events(hi, ctx)]
     local = None
     if ctx.get("summary"):
         try:
@@ -91,6 +92,8 @@ def run_job(payload, env=None):
                     _debug(ctx, debug, "%s session_summary dropped by validation" % ts)
         except Exception:
             local = None
+    if not events:
+        return
     if local:
         send.append_events(ctx["local_file"], [local], MAX_LOCAL_BYTES)
         try:

@@ -16,6 +16,7 @@ The prompts here are judged by an AI. When you paste one into Claude, Claude doe
 | `CHECK.md` | A prompt that reviews your `role-pack.json` against Anthropic's guidance. It reads that one file after you say yes and prints a table of at most 8 rules, each "Pass" or "Improve", with one next step per "Improve", then the one change to make first. It changes nothing and writes no file. |
 | `EVALS.md` | A prompt that turns your notes from real use (`role-notes.md`), your baseline and your pack into outcome test cases in `role-evals.md`. Each case has a name, an input, what a good result looks like, and the note it came from. It starts small and aims for 20 to 50 cases over time, from real failures. It reads and writes each file only after you say yes, and it does not run the cases. |
 | `NEXT.md` | A prompt that takes your pack, its flow page and your notes from real use, and drafts the next version as new files, `role-pack.vN.json` and `role-flow.vN.html`. Every change must come from a note. It reads and writes each file only after you say yes, and it never changes the files you have. |
+| `ADD.md` | A prompt that adds one new sub-agent to a setup you already have. It reads the names and descriptions of your agents and skills after you say yes, checks whether the job belongs in one of them, drafts one file, checks that it does not overlap, writes it after you say yes, connects it, and tests it with you. It also says how to add a job to a Hermes bot. |
 | `SCHEMA.md` | The rules of `role-pack.json`, schema version 2. Version 2 adds routines: work the agent may run on its own on a schedule, which a tool that builds the agent creates switched off. |
 | `examples/sample.role-pack.json` | A made-up pack that follows those rules. |
 | `examples/sample.role-flow.html` | The flow page of that made-up pack. Open it in a browser. |
@@ -42,6 +43,8 @@ The careful path, for a job you do often and want to get right:
 8. Paste the block from `EVALS.md` to turn those notes into test cases in `role-evals.md`. Start small, and add a case for each real failure.
 9. Later: paste the block from `NEXT.md` to draft the next version, and build it again with `--update`.
 
+To add a sub-agent to Claude Code itself, next to the agents and skills you have, paste the block from `ADD.md`. It takes one sentence or a finished `role-pack.json`.
+
 ## For people who work on this repo
 
 The repo holds a Claude Code skill, `.claude/skills/flow-page/`. It loads when you open Claude Code in this repo. It holds the layout and reading rules of the flow page, and it draws a flow page from a pack that exists already. The interview prompt does not need the skill: the prompt carries its own short copy of the layout.
@@ -51,4 +54,4 @@ The repo holds a Claude Code skill, `.claude/skills/flow-page/`. It loads when y
 - Claude reads only what you allow, and only on your machine. But what Claude reads is sent to the model provider as part of the chat, and it counts against your plan.
 - Your history files are plain text and can hold secrets. The sweep prompt tells Claude not to quote anything that looks like a key, and not to open settings files or `.env` files.
 - The `role-pack.json` and the `role-flow.html` you get are yours to keep or delete. Do not commit them to a shared repo: they describe how you work.
-- The pack is version 0: a first draft to improve, not a proven process. `NEXT.md` drafts the next version from your notes. Nothing here installs a skill or an agent, and nothing here turns on scheduled work.
+- The pack is version 0: a first draft to improve, not a proven process. `NEXT.md` drafts the next version from your notes. Only `ADD.md` adds an agent, as one file, after you say yes. Nothing here turns on scheduled work.

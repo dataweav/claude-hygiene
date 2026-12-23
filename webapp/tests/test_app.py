@@ -1,5 +1,6 @@
 import datetime
 import os
+import re
 import threading
 import unittest
 from unittest import mock
@@ -7,6 +8,7 @@ from unittest import mock
 from helpers import BASE, PW, Browser, World, event, now, report, summary
 from hygieneweb import accounts as ac
 from hygieneweb import analytics as an
+from hygieneweb import guides, vendor, views
 from hygieneweb.pricing import cost, price
 from hygieneweb.store import Conflict, SqliteStore, update
 
@@ -237,11 +239,86 @@ class Ingest(unittest.TestCase):
         h = an.person_hygiene(self.w.store.query("HYG#" + self.w.rob["id"]))
         self.assertEqual(h["open"], [5])
 
+    def test_each_skill_has_a_kind(self):
+        self.send(events=[event("skill_used", skill="acme:deploy", skill_origin="third_party"),
+                          event("skill_used", skill="mine", skill_origin="personal"),
+                          event("skill_used", skill="mine", skill_origin="personal"),
+                          event("skill_used", skill="odd", skill_origin="<b>")])
+        t = an.merge([self.total()])
+        self.assertEqual(an.skill_rows(t), [("mine", "personal", 2, 1), ("acme:deploy", "third_party", 1, 1),
+                                            ("odd", "unknown", 1, 1)])
+        self.assertEqual(an.kind_totals(an.skill_rows(t, ["acme"])), {"personal": 2, "company": 1, "unknown": 1})
+
+    def test_company_list(self):
+        self.send(events=[summary(), event("skill_used", skill="acme:deploy", skill_origin="third_party")])
+        path = "/person/" + self.w.rob["id"]
+        a = self.w.browser("ada")
+        self.assertIn('bg-orange-lt">Third-party plugin</span></td><td class="text-end num" data-sort="1"', a.go(path).text)
+        for name in ("mia", "rob"):
+            self.assertEqual(self.w.browser(name).go("/people/company", {"names": "acme"}).status, 404)
+        a.go("/people")
+        self.assertEqual(a.go("/people/company", {"names": "two words"}).status, 400)
+        self.assertIn("acme, other", a.go("/people/company", {"names": "other, acme,"}).text)
+        self.assertIn('bg-blue-lt">Company</span></td><td class="text-end num" data-sort="1"', a.go(path).text)
+
+    def test_newest_data_time_ignores_late_events(self):
+        new, old = now(-1), now(-9)
+        self.send(events=[event("skill_used", skill="a", ts=new)])
+        self.send(events=[event("skill_used", skill="a", ts=old)])
+        self.assertEqual(self.total()["last_at"], new)
+
+    def test_every_view_draws_with_data(self):
+        self.send(events=[summary(), event("subagent_used", subagent="scout"), event("skill_used", skill="a")],
+                  hygiene=[report((1,))])
+        for name in ("ada", "mia", "rob"):
+            b = self.w.browser(name)
+            for path in {"ada": ["/org", "/me"], "mia": ["/team/" + self.w.red, "/people"], "rob": ["/me"]}[name]:
+                for q in ("", "?view=hygiene", "?metric=cost&days=90"):
+                    r = b.go(path + q)
+                    self.assertEqual(r.status, 200)
+                    self.assertNotIn(" style=", r.text)  # the browser blocks inline styles
+        team = self.w.browser("mia").go("/team/" + self.w.red).text
+        for part in ("Needs attention", "Setup checks to fix.", "No usage in this range.", "Whose skills", "scout",
+                     "1 of 2"):
+            self.assertIn(part, team)
+
     def test_csv(self):
         ac.set_user(self.w.store, self.w.rob["id"], name="=HYPERLINK(1)")
         self.send(events=[summary()])
         r = self.w.browser("mia").go("/team/%s.csv" % self.w.red)
         self.assertIn("'=HYPERLINK(1),rob@example.test,Red,1,5,", r.text)
+
+
+class Guides(unittest.TestCase):
+    def test_every_guide_opens_without_an_account_and_shows_its_prompt(self):
+        w = World()
+        for who in (w.browser(), w.browser("rob")):
+            index = who.go("/guides")
+            self.assertEqual(index.status, 200)
+            for slug, g in guides.BY_SLUG.items():
+                self.assertIn('href="/guides/%s"' % slug, index.text)
+                r = who.go("/guides/" + slug)
+                self.assertEqual(r.status, 200)
+                self.assertNotIn(" style=", r.text)
+                for s in g[5]:
+                    if not isinstance(s, str) and len(s) > 2:
+                        first = vendor.prompt(s[2]).splitlines()[0]
+                        self.assertIn(views.h(first), r.text)
+                for link in re.findall(r'href="/guides/([a-z-]+)"', r.text):
+                    self.assertIn(link, guides.BY_SLUG)
+        self.assertEqual(w.browser().go("/guides/nope").status, 303)
+        self.assertEqual(w.browser("rob").go("/guides/nope").status, 404)
+
+    def test_the_deployed_bundle_holds_every_prompt(self):
+        import io
+        import zipfile
+        import deploy
+        with zipfile.ZipFile(io.BytesIO(deploy.bundle())) as z:
+            names = z.namelist()
+        for g in guides.BY_SLUG.values():
+            for s in g[5]:
+                if not isinstance(s, str) and len(s) > 2:
+                    self.assertIn("shared/rolepack/" + s[2], names)
 
 
 class Numbers(unittest.TestCase):
@@ -256,6 +333,19 @@ class Numbers(unittest.TestCase):
         d = an.date_range(7)
         self.assertGreaterEqual(d[-1], datetime.datetime.now(datetime.timezone.utc).date().isoformat())
         self.assertEqual(len(d), 8)
+
+    def test_skills_stored_before_kinds_get_a_guess(self):
+        t = an.total([("2026-01-01", {"skills": {"a:b": 2, "c": 3}, "skill_kind": {"personal c": 1}})])
+        self.assertEqual(t["skill_kind"], {"personal c": 1, "third_party a:b": 2, "unknown c": 2})
+
+    def test_the_period_before_has_the_same_length_and_does_not_overlap(self):
+        now_, before = an.periods(30)
+        self.assertEqual((now_, len(before)), (an.date_range(30), 31))
+        self.assertLess(before[-1], now_[0])
+
+    def test_change(self):
+        self.assertEqual([views.change(*x) for x in ((15, 10, True), (5, 10, True), (3, 3, True), (1, 0, True),
+                                                     (1, 0, False))], ["up 50%", "down 50%", "no change", "new", ""])
 
     def test_session_over_midnight_counts_once(self):
         self.assertEqual(an.total([("2026-01-01", {"sessions": ["a"]}), ("2026-01-02", {"sessions": ["a", "b"]})])

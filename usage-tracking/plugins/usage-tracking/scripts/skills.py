@@ -120,12 +120,16 @@ def lookup_full(name, project_dir, home, company=()):
         if "/" in plugin or "/" in skill or not skill:
             return nope
         for ip, market in _plugin_entries(home).get(plugin, []):
-            cands.append((os.path.join(ip, "skills", skill, "SKILL.md"), "plugin",
-                          origin_of("plugin", plugin, market, company)))
+            origin = origin_of("plugin", plugin, market, company)
+            cands.append((os.path.join(ip, "skills", skill, "SKILL.md"), "plugin", origin))
+            nope = (None, "plugin", origin)  # a plugin command, or a skill in a folder of another name
     elif "/" not in name:
         for base in _project_skill_bases(project_dir, home):
             cands.append((os.path.join(base, name, "SKILL.md"), "project", "company"))
         cands.append((os.path.join(home, ".claude", "skills", name, "SKILL.md"), "user", "personal"))
+        for base in _project_skill_bases(project_dir, home):
+            cands.append((os.path.join(os.path.dirname(base), "commands", name + ".md"), "project", "company"))
+        cands.append((os.path.join(home, ".claude", "commands", name + ".md"), "user", "personal"))
     for p, src, origin in cands:
         h = _hash_file(p) if os.path.isfile(p) else None
         if h:

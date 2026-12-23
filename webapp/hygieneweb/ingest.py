@@ -17,6 +17,7 @@ SUMS = ("prompts", "assistant_turns", "tool_calls", "subagent_calls", "plan_mode
         "lines_removed", "commits", "prs", "span_s", "subagent_tokens")
 PROJECT_SUMS = ("prompts", "tool_calls", "lines_added", "lines_removed", "commits", "prs", "span_s")
 EVENTS = tuple(common.ALLOWED_PROPS)
+SKILL_KINDS = ("company", "third_party", "personal", "unknown")
 OUTCOMES = ("passed", "failed", "not_counted")
 
 
@@ -77,7 +78,8 @@ def apply_event(doc, name, p):
         ses.append(sid)
     if name == "skill_used":
         _bump(doc.setdefault("skills", {}), _name(p.get("skill")))
-        _bump(doc.setdefault("skill_origin", {}), _name(p.get("skill_origin")))
+        kind = p.get("skill_origin") if p.get("skill_origin") in SKILL_KINDS else "unknown"
+        _bump(doc.setdefault("skill_kind", {}), "%s %s" % (kind, _name(p.get("skill"))))
     elif name == "subagent_used":
         _bump(doc.setdefault("subagents", {}), _name(p.get("subagent")))
     elif name == "mcp_tool_used":
@@ -100,7 +102,8 @@ def apply_event(doc, name, p):
             doc[k] = doc.get(k, 0) + p[k]
         for t, n in p["tools"].items():
             _bump(doc.setdefault("tools", {}), t, n)
-        _bump(doc.setdefault("permission_mode", {}), p["permission_mode"])
+        # Weighted by turns: a long session sends several summaries, so counting them would count it again and again.
+        _bump(doc.setdefault("mode_turns", {}), p["permission_mode"], p["assistant_turns"])
         _models(doc.setdefault("models", {}), p["models"])
         pr = _project(doc, p)
         for k in PROJECT_SUMS:
@@ -109,7 +112,7 @@ def apply_event(doc, name, p):
 
 
 def _clean_event(raw):
-    """(day, id, name, properties) or None."""
+    """(day, id, name, properties, time) or None."""
     if not isinstance(raw, dict) or raw.get("event") not in EVENTS or not isinstance(raw.get("properties"), dict):
         return None
     p, day = raw["properties"], _day(raw)
@@ -118,7 +121,7 @@ def _clean_event(raw):
         return None
     if raw["event"] == "session_summary" and not schema.validate_summary(p):
         return None
-    return day, eid.replace("-", "")[:16], raw["event"], p
+    return day, eid.replace("-", "")[:16], raw["event"], p, raw["timestamp"]
 
 
 def _clean_hygiene(raw):
@@ -172,12 +175,14 @@ def ingest(store, uid, body):
         def change(doc, items=items):
             ids = doc.setdefault("ids", [])
             seen, new = set(ids), False
-            for eid, name, p in items:
+            for eid, name, p, at in items:
                 if eid in seen or len(ids) >= 12000:
                     continue
                 seen.add(eid)
                 ids.append(eid)
                 apply_event(doc, name, p)
+                if common.ts_ms(at) > (common.ts_ms(doc.get("last_at")) or 0):
+                    doc["last_at"] = at
                 new = True
             return new
         update(store, "DAY#" + uid, day, change, ttl=_ttl(day))

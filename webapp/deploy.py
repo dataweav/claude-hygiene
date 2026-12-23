@@ -28,7 +28,7 @@ def bundle():
     files = {}
     for sub in ("hygieneweb", os.path.join("hygieneweb", "static"), "client"):
         for name in sorted(os.listdir(os.path.join(HERE, sub))):
-            if name.endswith((".py", ".css", ".js")):
+            if name.endswith((".py", ".css", ".js", ".txt")):
                 files[sub + "/" + name] = os.path.join(HERE, sub, name)
     scripts = os.path.join(PLUGIN, "scripts")
     for name in sorted(os.listdir(scripts)):
@@ -36,6 +36,9 @@ def bundle():
             files["shared/" + name] = os.path.join(scripts, name)
     files["shared/hooks.json"] = os.path.join(PLUGIN, "hooks", "hooks.json")
     files["shared/hygiene_check.py"] = os.path.join(REPO, "hygiene_check.py")
+    for name in sorted(os.listdir(os.path.join(REPO, "rolepack"))):  # the guides show the prompts in these
+        if name.endswith(".md"):
+            files["shared/rolepack/" + name] = os.path.join(REPO, "rolepack", name)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name, path in files.items():

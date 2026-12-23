@@ -502,7 +502,7 @@ class Failures(Base):
 
 class Validate(unittest.TestCase):
     def good(self):
-        p = {"team": "t", "project": "p", "session_id": "s", "identity_mode": "env", "plugin_version": "0.4.0",
+        p = {"team": "t", "project": "p", "session_id": "s", "identity_mode": "env", "plugin_version": "0.4.1",
              "os": "linux", "remote": False, "in_subagent": False, "event_id": "e", "$lib": "x",
              "$geoip_disable": True, "parse_version": 1, "parse_ok": True, "parse_error": "none", "span_s": 5,
              "prompts": 1, "assistant_turns": 1, "tool_calls": 2, "tools": {"Read": 1, "mcp": 1}, "subagent_calls": 0,
