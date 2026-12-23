@@ -71,7 +71,7 @@ def main():
         return
     ts = common_mod._now()
     events = [common_mod.wrap_event(n, p, ctx, ts) for n, p in built]
-    payload = {"mode": ctx["mode"], "host": ctx["host"], "key": ctx["key"],
+    payload = {"mode": ctx["mode"], "dest": ctx["dest"], "host": ctx["host"], "key": ctx["key"],
                "capture_path": ctx["capture_path"], "dry_run_file": ctx["dry_run_file"],
                "data_dir": ctx["data_dir"], "user_dir": ctx["user_dir"],
                "debug": debug, "events": events}

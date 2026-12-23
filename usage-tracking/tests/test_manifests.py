@@ -43,8 +43,8 @@ class Manifests(unittest.TestCase):
         self.assertEqual(common.DEFAULTS, load("plugins", "usage-tracking", "config", "defaults.json"))
 
     def test_version_and_notice_for_the_session_summary(self):
-        self.assertEqual(load("plugins", "usage-tracking", ".claude-plugin", "plugin.json")["version"], "0.3.0")
-        self.assertEqual(common_version(), "0.3.0")
+        self.assertEqual(load("plugins", "usage-tracking", ".claude-plugin", "plugin.json")["version"], "0.4.0")
+        self.assertEqual(common_version(), "0.4.0")
         import common
         self.assertEqual(common.NOTICE_VERSION, 6)
         self.assertIs(load("plugins", "usage-tracking", "config", "defaults.json")["session_summary"], True)

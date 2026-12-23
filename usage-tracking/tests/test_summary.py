@@ -339,13 +339,33 @@ class Counting(Base):
         self.assertEqual(p["assistant_turns"], 1)
         self.assertEqual(p["models"][0]["input_tokens"], 111)
 
-    def test_at_most_50_subagent_files(self):
+    def test_caps_the_number_of_subagent_files(self):
         sub = os.path.join(self.proj, SID, "subagents")
         os.makedirs(sub)
-        for i in range(60):
-            open(os.path.join(sub, "a%02d.jsonl" % i), "w").close()
-        self.assertEqual(len(transcript.subagent_files(self.path, SID)), 50)
+        for i in range(transcript.MAX_SUBAGENT_FILES + 10):
+            open(os.path.join(sub, "a%03d.jsonl" % i), "w").close()
+        self.assertEqual(len(transcript.subagent_files(self.path, SID)), transcript.MAX_SUBAGENT_FILES)
         self.assertEqual(transcript.subagent_files(self.path, "../escape"), [])
+
+    def test_workflow_subagent_files_are_found_and_links_are_not_followed(self):
+        run = os.path.join(self.proj, SID, "subagents", "workflows", "wf_1")
+        os.makedirs(run)
+        open(os.path.join(run, "a.jsonl"), "w").close()
+        os.symlink(run, os.path.join(self.proj, SID, "subagents", "workflows", "wf_link"))
+        self.assertEqual([os.path.basename(p) for p in transcript.subagent_files(self.path, SID)], ["a.jsonl"])
+
+    def test_commit_with_several_git_flags(self):
+        for cmd in ('git -c user.name=A -c user.email=b@c commit -m x', 'git -c user.name="A B" commit',
+                    "git -C /tmp/x -c a=b --no-pager commit", "git --git-dir=/x/.git commit -m y"):
+            self.assertEqual(transcript._command_kinds(cmd), (1, 0), cmd)
+        for cmd in ("git log commit", "git -c a=b status", "git committed", "git -c a=b commit --dry-run"):
+            self.assertEqual(transcript._command_kinds(cmd), (0, 0), cmd)
+
+    def test_bookkeeping_entries_are_not_tools(self):
+        st = transcript._State(0)
+        for i, name in enumerate(("Read", "SubagentHandback")):
+            st.tool_use({"name": name, "id": "t%d" % i, "input": {}})
+        self.assertEqual((st.tool_calls, st.tools), (1, {"Read": 1}))
 
     def test_synthetic_model_dropped_arn_becomes_other_and_caps_models(self):
         arn = "arn:aws:bedrock:us-east-1:123456789012:inference-profile/x"
@@ -482,7 +502,7 @@ class Failures(Base):
 
 class Validate(unittest.TestCase):
     def good(self):
-        p = {"team": "t", "project": "p", "session_id": "s", "identity_mode": "env", "plugin_version": "0.3.0",
+        p = {"team": "t", "project": "p", "session_id": "s", "identity_mode": "env", "plugin_version": "0.4.0",
              "os": "linux", "remote": False, "in_subagent": False, "event_id": "e", "$lib": "x",
              "$geoip_disable": True, "parse_version": 1, "parse_ok": True, "parse_error": "none", "span_s": 5,
              "prompts": 1, "assistant_turns": 1, "tool_calls": 2, "tools": {"Read": 1, "mcp": 1}, "subagent_calls": 0,

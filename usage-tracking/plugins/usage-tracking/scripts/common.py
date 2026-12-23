@@ -13,7 +13,7 @@ from summary_schema import (MODEL_RE, SUMMARY_VERSION, PARSE_ERRORS, PERMISSION_
                             read_cursor, read_session_cursor, cursor_update)
 
 NOTICE_VERSION = 6
-VERSION = "0.3.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
+VERSION = "0.4.0"  # fallback when ../.claude-plugin/plugin.json is absent (copied bin/ layout)
 # Paths come from __file__, never CLAUDE_PLUGIN_ROOT, so the scripts work from the plugin cache and from
 # ~/.claude/usage-tracking/bin/. In the copied layout the files below do not exist and the fallbacks apply.
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -99,6 +99,15 @@ def _git(args, cwd, timeout=1):
     return ""
 
 
+def webapp_token(udir):
+    try:
+        with open(os.path.join(udir, "webapp-token"), "r") as f:
+            tok = f.read(200).strip()
+        return tok if re.fullmatch(r"chu_[A-Za-z0-9_-]{20,100}", tok) else ""
+    except Exception:
+        return ""
+
+
 def find_usage_json(project_dir, home):
     """Walk up to the first .claude/usage.json. Returns (found, valid, data)."""
     d = os.path.abspath(project_dir or os.getcwd())
@@ -158,6 +167,12 @@ def resolve_config(env, cwd=None):
            "dry_run_file": env.get("USAGE_DRY_RUN_FILE") or os.path.join(ddir, "events.jsonl"),
            "repo": repo, "usage_found": found,
            "cfg_team": cfg.get("team") if isinstance(cfg.get("team"), str) else ""}
+    # The team web app (setup.py) replaces PostHog on this machine. Its token has its own 0600 file.
+    ctx["dest"] = "posthog"
+    web = cfg.get("webapp_url") if isinstance(cfg.get("webapp_url"), str) else ""
+    if web and "USAGE_POSTHOG_KEY" not in env and "USAGE_POSTHOG_HOST" not in env:
+        key = webapp_token(udir)
+        ctx.update({"dest": "webapp", "host": web.rstrip("/"), "key": key, "capture_path": "/api/v1/ingest"})
     if env.get("USAGE_TRACKING") == "0":
         mode, why = "off", "USAGE_TRACKING=0"
     elif env.get("DO_NOT_TRACK") == "1":
@@ -173,7 +188,7 @@ def resolve_config(env, cwd=None):
     elif dry:
         mode, why = "dry_run", "dry run (local file only)"
     elif not key:
-        mode, why = "off", "no PostHog key configured"
+        mode, why = "off", "no %s configured" % ("web app token" if ctx["dest"] == "webapp" else "PostHog key")
     else:
         mode, why = "send", "key configured"
     ctx["mode"], ctx["reason"] = mode, why

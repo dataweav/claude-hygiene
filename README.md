@@ -2,6 +2,8 @@
 
 Check your Claude Code setup in one command. You get a score and a short list of what to improve, on screen and as a PDF.
 
+For a team, the [web app](webapp/README.md) does the same checks from one prompt, repeats them each day, and shows usage for each person.
+
 ## Run it
 
 Two commands, one after the other. Copy each box on its own.

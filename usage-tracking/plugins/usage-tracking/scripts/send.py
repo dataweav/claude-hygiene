@@ -76,6 +76,9 @@ def send_payload(payload):
         return _dry_run(payload)
     if payload.get("mode") != "send":
         return
+    if payload.get("dest") == "webapp":
+        import webapp
+        return webapp.send_events(payload)
     last = os.path.join(payload["data_dir"], "last_send.json")
     host = payload.get("host", "")
     result = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ok": False,
@@ -107,8 +110,8 @@ def main():
         signal.signal(signal.SIGALRM, lambda *a: os._exit(0))
         signal.alarm(5)
         payload = json.loads(sys.stdin.read())
-        if "job" in payload:
-            signal.alarm(30)  # a session summary reads a file first
+        if "job" in payload or payload.get("dest") == "webapp":
+            signal.alarm(30)  # reads a transcript, or sends the outbox too
         send_payload(payload)
     except BaseException:
         pass

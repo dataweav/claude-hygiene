@@ -15,6 +15,7 @@ def status(ctx, env):
         "mode: %s" % ctx["mode"], "reason: %s" % ctx["reason"],
         "team: %s" % ctx["team"], "project: %s" % ctx["project"],
         "identity: %s" % ctx["identity"], "host: %s" % (ctx["host"] or "(none)"),
+        "destination: %s" % ("team web app" if ctx["dest"] == "webapp" else "PostHog"),
         "key set: %s" % ("yes" if ctx["key"] else "no"),
         "notice: %s" % ("shown (version %s, session %s)" % (n.get("version"), n.get("session_id"))
                         if n else "not shown yet"),
