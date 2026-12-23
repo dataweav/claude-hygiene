@@ -179,6 +179,8 @@ def erase_user(store, uid):
 
 def make_once(store, kind, seconds, **data):
     tok = secrets.token_urlsafe(24)
+    while tok.startswith("-"):  # setup.py --code -x... would read the code as an option
+        tok = secrets.token_urlsafe(24)
     exp = int(time.time()) + seconds
     store.put(kind, digest(tok), dict(data, exp=exp), version=0, ttl=exp)
     return tok

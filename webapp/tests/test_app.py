@@ -2,6 +2,7 @@ import datetime
 import os
 import threading
 import unittest
+from unittest import mock
 
 from helpers import BASE, PW, Browser, World, event, now, report, summary
 from hygieneweb import accounts as ac
@@ -51,6 +52,12 @@ class Stores(unittest.TestCase):
                 self.assertEqual(s.get(pk, "n")["n"], 6)
                 for i in s.query(pk):
                     s.delete(pk, i.sk)
+
+
+class Codes(unittest.TestCase):
+    def test_a_code_never_looks_like_an_option(self):
+        with mock.patch.object(ac.secrets, "token_urlsafe", side_effect=["-abc", "--d", "e-f"]):
+            self.assertEqual(ac.make_once(SqliteStore(), "CODES", 60), "e-f")
 
 
 class Access(unittest.TestCase):
