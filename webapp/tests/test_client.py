@@ -221,6 +221,24 @@ class Client(unittest.TestCase):
         t = total()
         self.assertEqual((t["prompts"], t["tools"], t["tokens"], t["sessions"]), (2, {"Read": 2}, 60, 1))
 
+    def test_a_session_open_during_setup_counts_from_setup_on(self):
+        d = os.path.join(self.home, ".claude", "projects", "p")
+        os.makedirs(d)
+        path, idle = os.path.join(d, "sess-1.jsonl"), os.path.join(d, "idle.jsonl")
+
+        def say(ts):
+            with open(path, "a") as f:
+                f.write(json.dumps({"type": "user", "timestamp": ts, "message": {"content": "SECRET"}}) + "\n")
+        say(helpers.now(-60))
+        Path(idle).write_text("{}\n")
+        os.utime(idle, (1, 1))
+        self.install()
+        self.assertEqual(os.listdir(os.path.join(self.udir, "cursors")), ["sess-1.json"])
+        say(helpers.now(1 / 30))
+        self.hooks("Stop", hi={"transcript_path": path})  # this session never had a SessionStart hook
+        self.wait(lambda: an.total(self.days())["summaries"] == 1)
+        self.assertEqual(an.total(self.days())["prompts"], 1)  # the prompt before setup is not counted
+
     def test_offline_session_is_sent_later_and_counted_once(self):
         self.install()
         app = self.server.RequestHandlerClass

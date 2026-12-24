@@ -513,7 +513,8 @@ def setup_prompt(base, code):
 def setup(me, csrf, base, code=None, machines=()):
     if code:
         box = t('<p>Open Claude Code in one of your projects and paste this prompt. The code in it works once, for one '
-                'hour.</p><pre class="copy" data-copy>{}</pre>', setup_prompt(base, code))
+                'hour, and connects the machine to your account ({}). For someone else, send an invite: they '
+                'make their own prompt.</p><pre class="copy" data-copy>{}</pre>', me["email"], setup_prompt(base, code))
     else:
         box = t('<form method="post" action="/setup">{}{}</form>', hidden(csrf), button("Make my setup prompt"))
     has = t("<p>You are connected on {} machine{}. Use a new prompt for another machine, or to update this one.</p>",

@@ -31,7 +31,7 @@ GUIDES = (
                                                              'is reported, and what never is.')),
           OPEN, ("Paste the prompt and press Enter.", "It works once, for one hour. If it is too old, make a new one."),
           ("Say yes or no to each fix.", "Claude shows the change first."),
-          ("Open My usage.", "Your first check result shows at once. Usage shows after your next session starts.")),
+          ("Open My usage.", "Your first check result shows at once. Usage shows about a minute after your next prompt.")),
          "The Hygiene tab of My usage shows your project and a score.",
          (("Claude says that python3 is not found.", "On a Mac, open the Terminal app, type xcode-select --install, press "
                                                      "Enter, and wait until it ends. Then paste the prompt again."),

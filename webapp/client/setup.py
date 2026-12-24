@@ -8,6 +8,7 @@ entries to ~/.claude/settings.json after a backup. If the older usage-tracking p
 uninstalled first, so that nothing is counted twice. It touches nothing else.
 """
 import argparse
+import glob
 import io
 import json
 import os
@@ -27,6 +28,7 @@ HOME = os.environ.get("HOME") or os.path.expanduser("~")
 UDIR = os.path.join(HOME, ".claude", "usage-tracking")
 BIN = os.path.join(UDIR, "bin")
 SETTINGS = os.path.join(HOME, ".claude", "settings.json")
+OPEN_MS = 7 * 86400 * 1000  # a session without a word for a week is not open
 FILE_OK = re.compile(r"^[a-z_]+\.(py|sh|json)$")
 
 
@@ -98,6 +100,22 @@ def write_private(path, text):
     os.replace(tmp, path)
 
 
+def count_open_sessions(common):
+    """Sessions that are open now ran no SessionStart hook of ours, so their counts would never be sent. Record this
+    moment as their start: what came before setup is not counted. Only file names and dates are read."""
+    ctx = common.resolve_config(dict(os.environ, HOME=HOME))
+    root = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude"), "projects")
+    now = common.now_ms()
+    for f in glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl")):
+        sid = os.path.basename(f)[:-6]
+        try:
+            recent = now - os.path.getmtime(f) * 1000 < OPEN_MS
+        except OSError:
+            continue
+        if recent and "run_start" not in common.read_session_cursor(ctx, sid):
+            common.cursor_update(ctx, sid, run_start=now)
+
+
 def install(server, code):
     server = server.rstrip("/")
     if not server_ok(server):
@@ -126,12 +144,13 @@ def install(server, code):
                 continue
             if inst.main([sub, "--settings", SETTINGS, "--hook-path", BIN + "/hook.sh"] + extra):
                 raise Stop("the hooks could not be written to %s" % SETTINGS)
-    # The setup prompt showed the notice and the user agreed, so the next session is the first one counted.
+    # The setup prompt showed the notice and the user agreed, so counting starts at this moment.
     sys.path.insert(0, BIN)
     import common
     common.write_notice({"user_dir": UDIR}, "setup")
+    count_open_sessions(common)
     print("Connected as %s (%s), team %s." % (who["name"], who["email"], who["team"] or "none yet"))
-    print("Usage is counted from your next Claude Code session. Your numbers: %s/me" % server)
+    print("Usage is counted from now on, also in the sessions that are open. Your numbers: %s/me" % server)
     if os.path.exists(os.path.join(UDIR, "off")):
         print("Note: tracking is switched off on this machine (%s). Delete that file to switch it on." %
               os.path.join(UDIR, "off"))
